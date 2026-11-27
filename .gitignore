@@ -41,3 +41,22 @@ htmlcov/
 Thumbs.db
 .idea/
 .vscode/
+
+# --- web front end (T-606) ---
+# node_modules is ~300 MB and fully reproducible from package-lock.json; .next is build
+# output. package-lock.json IS committed - it is the Node equivalent of requirements.lock,
+# and the reason a second machine installs what was tested (D-019, D-031).
+web/node_modules/
+web/.next/
+web/out/
+web/.turbo/
+web/next-env.d.ts
+web/.env*.local
+
+# --- agent skill links created by installed packages ---
+# The streamlit package drops symlinks here that point into .venv, which is itself ignored.
+# Committing them would give anyone who clones a dangling link, so the links are ignored and
+# the package recreates them on install. Real project-level config under .claude/ is NOT
+# ignored - only these generated links are.
+.agents/
+.claude/skills/developing-with-streamlit

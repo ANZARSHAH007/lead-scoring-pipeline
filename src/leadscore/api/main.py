@@ -28,6 +28,7 @@ from typing import Any
 import numpy as np
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from leadscore import config as cfg
@@ -104,6 +105,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     LOGGER.info("API shutting down")
 
 
+# The browser front end (T-606) calls this API from another origin, and a browser blocks
+# that unless the server says otherwise. Named origins from settings, never `*`: a wildcard
+# cannot carry credentials and advertises the API as open to everything (docs/09).
+CORS_MIDDLEWARE = dict(
+    allow_origins=cfg.Settings().cors_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["content-type", "x-api-key"],
+    max_age=600,
+)
+
 app = FastAPI(
     title="Lead Scoring API",
     version="1.0.0",
@@ -114,6 +126,9 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+app.add_middleware(CORSMiddleware, **CORS_MIDDLEWARE)
 
 
 def _service(request: Request) -> Service:

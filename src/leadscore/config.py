@@ -284,6 +284,20 @@ class Settings(BaseSettings):
     # --- dashboard ---
     api_base_url: str = Field(default="http://localhost:8000")
 
+    # --- web client (the Next.js front end, T-606) ---
+    # Browsers refuse a cross-origin request the server has not allowed, and the front end
+    # calls this API from a different port in development and a different host in
+    # production. The Streamlit dashboard never needed this because it calls the API from
+    # the server side, where the same-origin policy does not apply.
+    #
+    # A list, not `*`: `*` cannot be combined with credentials, and an API that announces
+    # itself open to every origin is a finding in any review (docs/09). Set it per
+    # deployment - `LEADSCORE_CORS_ORIGINS='["https://your-app.example"]'`.
+    cors_origins: list[str] = Field(
+        default=["http://localhost:3000", "http://127.0.0.1:3000"],
+        description="Origins the browser front end may call this API from.",
+    )
+
     # --- experiment tracking ---
     # MLflow's own variable name, not the LEADSCORE_ prefix, so the standard tooling and
     # this project read the same setting. Matches .env.example.

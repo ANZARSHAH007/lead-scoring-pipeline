@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Design tokens — the single source is design-system/lead-scoring-pipeline/MASTER.md
+   and docs/08. Nothing below is invented here; if a value needs to change it changes in
+   those documents first and then here, because a palette that lives in three places and
+   agrees in two is how the Streamlit dashboard drifted from its own design system (D-037).
+
+   Tailwind v4 is configured in CSS rather than a JS config, so `@theme` is the whole
+   configuration: every token below becomes a utility (`bg-card`, `text-muted-fg`,
+   `rounded-card`, `shadow-md`).
+   --------------------------------------------------------------------------- */
+
+@theme {
+  /* Colour — docs/08 §Colour. Every pair is a background AND its foreground, because a
+     background set without a matching foreground is exactly how the page became
+     unreadable once already (D-035). */
+  --color-primary: #1e40af;
+  --color-on-primary: #ffffff;
+  --color-secondary: #3b82f6;
+  --color-accent: #d97706;
+  --color-on-accent: #000000;
+
+  --color-background: #f8fafc;
+  --color-foreground: #1e3a8a; /* headings */
+  --color-body: #0f172a; /* body copy: darker than headings, for long-form legibility */
+  --color-card: #ffffff;
+  --color-muted: #e9eef6;
+  --color-muted-fg: #475569;
+  --color-border: #dbeafe;
+  --color-destructive: #dc2626;
+  --color-on-destructive: #ffffff;
+
+  /* Grades — A primary, B accent, C muted. Never "success green": the lead is likely, not
+     won. Never red for C: a C lead is deprioritised, not an error (docs/08). */
+  --color-grade-a: #1e40af;
+  --color-grade-a-fg: #ffffff;
+  --color-grade-b: #d97706;
+  --color-grade-b-fg: #000000;
+  --color-grade-c: #e9eef6;
+  --color-grade-c-fg: #475569;
+
+  /* Spacing — MASTER.md, density 8/10. A dashboard, not a marketing page. */
+  --spacing-xs: 2px;
+  --spacing-sm: 4px;
+  --spacing-md: 8px;
+  --spacing-lg: 12px;
+  --spacing-xl: 16px;
+  --spacing-2xl: 24px;
+  --spacing-3xl: 32px;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 6px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 10px 15px rgba(15, 23, 42, 0.1);
+
+  /* Type — Fira Sans for prose, Fira Code for every number. Bound to the next/font
+     variables set in layout.tsx, so the fonts are self-hosted and there is no CDN request
+     on first paint. */
+  --font-sans: var(--font-fira-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-fira-code), ui-monospace, monospace;
+}
+
+html {
+  color-scheme: light; /* this design system is light-only (docs/08) */
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-mono);
+  color: var(--color-foreground);
+}
+
+/* Numbers are tabular everywhere, so a column of scores lines up digit under digit. */
+.tnum {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus is restyled, never removed — priority 1 of the UI guidance, and the only thing
+   that makes this app usable from a keyboard. */
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
+/* Motion: one short entrance, nothing that loops, nothing that moves while being read. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-rise {
+  animation: rise 0.28s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
