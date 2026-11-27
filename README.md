@@ -4,9 +4,9 @@
 
 Scores a sales lead 0–100 the moment it arrives, and says why in three plain-English reasons, so a sales team calls the most likely converters first.
 
-**Status:** Phases 1–6 complete as of 2026-11-21 — data contract, leakage audit, training, calibration, evaluation, explanations, the scoring API, the dashboard, the Docker image and CI. `ruff` clean, **280 tests passing**. Every push to `main` builds the image, starts the container, scores a lead through it, then retrains on the real dataset and runs the quality gate — the badge above is that pipeline. **Not yet deployed:** there is no public URL until T-604. Target delivery **2026-11-29**. Progress by task: [docs/11](docs/11_DEVELOPMENT_ROADMAP.md).
+**Status:** Phases 1–6 complete as of 2026-11-21 — data contract, leakage audit, training, calibration, evaluation, explanations, the scoring API, a Next.js front end, the Docker image and CI. `ruff` clean, **259 Python tests + 34 front-end tests passing**. Every push to `main` builds the image, starts the container, scores a lead through it, then retrains on the real dataset and runs the quality gate — the badge above is that pipeline. **Not yet deployed:** there is no public URL until T-604. Target delivery **2026-11-29**. Progress by task: [docs/11](docs/11_DEVELOPMENT_ROADMAP.md).
 
-This is project P1 of a seven-project AI-engineering portfolio. The deliverable is an **AI pipeline** — data contract, training, evaluation, calibration, explanation, serving and a retraining loop — not an end-user application. The Streamlit dashboard exists only to demonstrate the pipeline.
+This is project P1 of a seven-project AI-engineering portfolio. The deliverable is an **AI pipeline** — data contract, training, evaluation, calibration, explanation, serving and a retraining loop — not an end-user application. The front end in `web/` exists only to demonstrate the pipeline — it holds no model and computes no score, and the pipeline is unchanged by its existence.
 
 ## The headline number
 
@@ -26,7 +26,7 @@ Measured once on 1,848 held-out leads the model never saw (fingerprint `e30abe9c
 | Evaluation + quality gate | ROC-AUC, PR-AUC, Brier, Capture@20%; blocks a worse model from shipping |
 | Scoring API (FastAPI) | `/score`, `/score/batch` → score, grade A/B/C, 3 SHAP reasons |
 | Prediction log (SQLite) | every score stored, with `/feedback` for real outcomes |
-| Dashboard (Streamlit) | rank an uploaded CSV, try one lead, read the model card |
+| Front end (Next.js) | rank an uploaded CSV, try one lead, read the model card |
 
 ## Results
 
@@ -82,7 +82,7 @@ flowchart LR
         T6 --> S1["api/main.py<br/>FastAPI"]
         S1 --> S2["explain.py<br/>SHAP → 3 reasons"]
         S1 --> S3[("api/store.py<br/>prediction log")]
-        S4["dashboard/app.py<br/>Streamlit, 3 pages"] -->|"HTTP"| S1
+        S4["web/<br/>Next.js, 3 routes"] -->|"HTTP + CORS"| S1
         S5["any client"] -->|"HTTP"| S1
     end
 
@@ -130,18 +130,18 @@ python -m venv .venv
 .venv/Scripts/python -m uvicorn leadscore.api.main:app --port 8000
 #    interactive docs  http://localhost:8000/docs
 
-# 6. serve the dashboard, in a SECOND terminal                      [from Phase 6]
-#    the API from step 5 must still be running: the dashboard is a client of it
-.venv/Scripts/python -m streamlit run dashboard/app.py
-#    dashboard  http://localhost:8501
+# 6. serve the front end, in a SECOND terminal                      [from Phase 6]
+#    the API from step 5 must still be running: the front end is a client of it
+cd web && npm install && npm run dev
+#    front end  http://localhost:3000
 
 # 7. or both at once, in containers                                 [from Phase 6]
 docker compose up
 #    API       http://localhost:8000/docs
-#    Dashboard http://localhost:8501
+#    (the front end is a separate Node app; see web/README.md)
 ```
 
-Steps 5 and 6 are two terminals, not two commands in one. The dashboard talks to the API over
+Steps 5 and 6 are two terminals, not two commands in one. The front end talks to the API over
 HTTP and shows a plain "service not responding" screen if it is not up, which is deliberate —
 it is a demo surface for the pipeline, not a second copy of it.
 
@@ -214,7 +214,7 @@ Read these before changing anything. They are the project's source of truth.
 | [01_PROJECT_OVERVIEW](docs/01_PROJECT_OVERVIEW.md) | problem, purpose, users, objectives |
 | [02_PRODUCT_REQUIREMENTS](docs/02_PRODUCT_REQUIREMENTS.md) | functional + non-functional requirements, acceptance criteria |
 | [03_FEATURE_BREAKDOWN](docs/03_FEATURE_BREAKDOWN.md) | every pipeline stage, its inputs, outputs and dependencies |
-| [04_USER_FLOWS](docs/04_USER_FLOWS.md) | pipeline flows and the three dashboard journeys |
+| [04_USER_FLOWS](docs/04_USER_FLOWS.md) | pipeline flows and the three front-end journeys |
 | [05_TECHNICAL_ARCHITECTURE](docs/05_TECHNICAL_ARCHITECTURE.md) | stack, modules, data flow, diagrams |
 | [06_DATABASE_DESIGN](docs/06_DATABASE_DESIGN.md) | raw data contract, prediction log DDL, model registry |
 | [07_API_DOCUMENTATION](docs/07_API_DOCUMENTATION.md) | endpoints, schemas, validation, errors |

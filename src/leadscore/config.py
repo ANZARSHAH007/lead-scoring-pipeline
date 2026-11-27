@@ -281,14 +281,16 @@ class Settings(BaseSettings):
     )
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    # --- dashboard ---
+    # --- clients ---
+    # Where a client should send requests. Read by the browser front end's build and by
+    # anything else that needs to name this service.
     api_base_url: str = Field(default="http://localhost:8000")
 
     # --- web client (the Next.js front end, T-606) ---
     # Browsers refuse a cross-origin request the server has not allowed, and the front end
     # calls this API from a different port in development and a different host in
-    # production. The Streamlit dashboard never needed this because it calls the API from
-    # the server side, where the same-origin policy does not apply.
+    # production. A server-side caller never needs this, which is why the API went without
+    # it until a browser client existed.
     #
     # A list, not `*`: `*` cannot be combined with credentials, and an API that announces
     # itself open to every origin is a finding in any review (docs/09). Set it per

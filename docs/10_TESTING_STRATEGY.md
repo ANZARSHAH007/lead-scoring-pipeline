@@ -1,5 +1,8 @@
 # 10 — Testing Strategy
 
+> **Note, 2026-11-27 (D-038):** where this document says *Streamlit*, the surface is now the Next.js app in `web/`. The flows, states, colours and rules below are unchanged and were what the new front end was built from — only the technology named is different. Sections that describe Streamlit mechanics specifically are stale and marked as such in docs/11.
+
+
 The thing that separates this repo from a notebook is that **CI can fail it**. Two kinds of failure matter: the code broke, or the model got worse. Both must be automatic.
 
 ## Layers

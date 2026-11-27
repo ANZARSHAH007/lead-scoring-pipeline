@@ -802,6 +802,56 @@ identical and throws away the heading outline a screen reader navigates by - the
 made once with the page title earlier in the day, caught both times by a render test that
 reads the real element.
 
+### D-038 - The demo surface is a Next.js app; Streamlit is removed
+
+**Date** 2026-11-27 - **Status** accepted
+
+The owner's reason, in his words: Streamlit "is not helpful in my learning", and the point of
+the portfolio is "making an AI pipeline and integrating that in a real application". Both
+halves of that are fair. A Streamlit app is a Python script that renders widgets; it teaches
+very little about how a model is actually served to a product, and it looks like what it is.
+
+**This was a client swap, not a rewrite.** `src/leadscore/` changed in exactly one way: the
+API now sets CORS headers. Everything else - the schema, the training lane, the gate, the
+explanations, the 259 remaining tests - was untouched, because the HTTP API was already the
+boundary between the pipeline and whatever consumes it. That is the strongest argument for
+having drawn that boundary in Phase 5 rather than letting the dashboard reach into the model.
+
+**Removed:** `dashboard/` (app.py, client.py), `tests/test_dashboard.py` (52 tests),
+`.streamlit/`, the `streamlit` dependency, the image's `dashboard` and `both` entrypoint
+modes, the compose service on 8501, and the CI step that imported Streamlit inside the image.
+The lockfile went from 137 packages to 135.
+
+**Added:** `web/` - Next.js 16.4.6, React 19.3, Tailwind 4, TypeScript. Three routes matching
+the three pages, each written against the page specs already in
+`design-system/lead-scoring-pipeline/pages/`, which turned out to specify layout order,
+states and explicit "do not" lists. 34 Vitest tests over the logic that has rules in it - CSV
+parsing, what counts as missing, the chart's data.
+
+**What the swap cost, honestly:**
+
+* **CORS now matters.** A browser blocks a cross-origin request the server has not allowed;
+  the Streamlit dashboard never hit this because it called the API from the server side.
+  `LEADSCORE_CORS_ORIGINS` names allowed origins and is never `*`, which cannot carry
+  credentials and advertises the API as open to everything (docs/09). Verified: the app's
+  origin is granted, `https://evil.example` gets a 400 and no header.
+* **Two deployments instead of one**, on the week of delivery. The Python service is a
+  container; the front end is a static Next.js build. They scale and fail independently,
+  which is the production shape, and it is also twice the deployment surface.
+* **The image got smaller and simpler.** One process, one port, no mode argument. The
+  entrypoint now honours `$PORT` first, which Cloud Run injects and which a container that
+  ignores is killed for - a bug the old three-mode script would have hidden.
+* **The docs describing the Streamlit surface are now describing something that does not
+  exist.** docs/04, 05, 08 and 10 are marked at the top rather than silently left wrong; the
+  page specs under `design-system/` survive unchanged because the Next.js app was built from
+  them and they are still the design of record.
+
+Two bugs were found during the build, both by tooling rather than by eye. The chart palette I
+first chose failed the `dataviz` validator on its chroma floor and contrast; the pair docs/08
+already specified passes. And a Vitest case caught that I dropped baselines with a missing
+metric while defaulting the *shipped* model's to zero - a fabricated number, which is exactly
+what the surrounding rule forbids.
+
 ### Next decision
 ---
 

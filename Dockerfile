@@ -1,8 +1,8 @@
-# One image, two entrypoints (task T-602).
+# The serving image (task T-602).
 #
-# The API and the dashboard are the same code with the same dependencies, so one build serves
-# both and they cannot drift apart: a response shape the dashboard expects is the shape the
-# API in the same image produces.
+# One image, one process: the scoring API. It carried a Streamlit dashboard until D-038;
+# the browser front end now lives in `web/` as a separate Node app and talks to this service
+# over HTTP, so the two deploy and scale independently.
 #
 # NOT BUILT LOCALLY. Docker is not installed on the owner's machine (docs/13, OQ-3), so this
 # file is written to the requirements in docs/12 and is proved by CI, which builds it on every
@@ -48,8 +48,7 @@ ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     LEADSCORE_MODEL_PATH=/app/models/model.joblib \
     LEADSCORE_MODEL_CARD_PATH=/app/models/model_card.json \
-    LEADSCORE_DB_PATH=/app/data/predictions.db \
-    LEADSCORE_API_BASE_URL=http://127.0.0.1:8000
+    LEADSCORE_DB_PATH=/app/data/predictions.db
 
 # Two packages, both deliberate:
 #   curl      - for HEALTHCHECK, and nothing else.
@@ -68,14 +67,7 @@ RUN apt-get update \
 COPY --from=build /opt/venv /opt/venv
 
 WORKDIR /app
-COPY --chown=leadscore:leadscore dashboard/ ./dashboard/
-# The pinned Streamlit theme travels with the image. Without it the deployed demo
-# takes its text colour from each viewer's own dark-mode setting, which is how the
-# page became unreadable locally (D-035) - and a reviewer opening the public URL on a
-# dark-mode laptop is exactly the case that must not break.
-COPY --chown=leadscore:leadscore .streamlit/ ./.streamlit/
 COPY --chown=leadscore:leadscore docker/entrypoint.sh ./entrypoint.sh
-COPY --chown=leadscore:leadscore reports/figures/ ./reports/figures/
 
 # The model is baked in, so the image is self-contained and its version is fixed. `models/`
 # is git-ignored, so CI trains before it builds; a local build needs `make train` first.
@@ -84,10 +76,8 @@ COPY --chown=leadscore:leadscore models/ ./models/
 RUN chmod +x ./entrypoint.sh && mkdir -p /app/data && chown leadscore:leadscore /app/data
 
 USER leadscore
-EXPOSE 8000 8501
+EXPOSE 8000
 
-# Hugging Face Spaces routes to 7860 by default; `app_port: 8501` in the Space's README
-# points it at the dashboard instead. See docs/12.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 

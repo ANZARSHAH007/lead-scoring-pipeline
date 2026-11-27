@@ -65,7 +65,7 @@ Installed: **3.11.9** (Microsoft Store build). The design doc assumed 3.12.
 **Options:** (a) target 3.11 — nothing to install, all dependencies support it; (b) install 3.12 — matches the doc, another machine-wide change for no functional gain.
 **Resolved:** (a). The Store build's virtualenv quirk did **not** materialise — `.venv` was created and the suite runs from it. `requires-python = ">=3.11"`, and CI pins 3.11.
 
-### OQ-5 — ~~Does the demo surface stay Streamlit?~~ **RESOLVED 2026-11-19: yes, option (a)**
+### OQ-5 — ~~Does the demo surface stay Streamlit?~~ **REOPENED and REVERSED 2026-11-27: no — replaced by a Next.js app (D-038)**
 Streamlit gives a three-page UI in one file but cannot carry the generated design system beyond theme tokens (doc 08).
 **Options:** (a) keep Streamlit, apply tokens via `.streamlit/config.toml`, accept its look — cheapest, and P1 is a pipeline; (b) a small static HTML + Tailwind page against the API — full design control, roughly one extra session; (c) defer the polished UI to P3, where React is on the roadmap anyway.
 **Answer 2026-11-19:** Streamlit, with the design-system tokens applied as CSS in `dashboard/app.py` rather than fought over. The deliberate consequence is that the demo looks like Streamlit; P1 is a pipeline and the dashboard exists to demonstrate it. The logic that could be wrong lives in `dashboard/client.py` with 37 tests, so choosing a cheaper surface cost nothing in correctness.
@@ -130,7 +130,9 @@ before they see anything else.
 app would be a second. Nothing in `src/` changes. What it does cost: a Node toolchain, three
 pages rebuilt, charts, **CORS on the API** (currently unconfigured, since the only caller is
 server-side), a second deployment and CI for it. Two to three days, honestly counted.
-**Answer (owner, 2026-11-21): deploy to Cloud Run first, then decide.** The live link is the
+**Superseded 2026-11-27: the front end was built and Streamlit deleted (D-038), before the deploy.** The owner's reason was that Streamlit teaches nothing about serving a model to a real product, which is the thing a portfolio is meant to show. Recorded as a deliberate re-ordering rather than a slip: the live URL is still the larger gap.
+
+**Earlier answer (owner, 2026-11-21): deploy to Cloud Run first, then decide.** The live link is the
 larger gap — with eight days to delivery and six projects after this one, the demo that
 exists beats the demo that would look better. If time remains before 2026-11-29, the React
 client is upside rather than risk, because the thing it talks to is already built and tested.

@@ -4,7 +4,7 @@ Read this file at the start of every session. Then read the docs that cover the 
 
 ## What this project is
 
-An **AI pipeline** that scores sales leads 0–100 with reasons. Project P1 of a seven-project portfolio roadmap. The pipeline is the product; the Streamlit dashboard is only its demo surface. Target delivery **2026-11-29**. Work happens in ten sessions of 1.5–2 hours — see `docs/11_DEVELOPMENT_ROADMAP.md` for task IDs and status.
+An **AI pipeline** that scores sales leads 0–100 with reasons. Project P1 of a seven-project portfolio roadmap. The pipeline is the product; the Next.js app in `web/` is its demo surface and one client of its HTTP API (D-038 — a Streamlit dashboard filled this role until 2026-11-27). Target delivery **2026-11-29**. Work happens in ten sessions of 1.5–2 hours — see `docs/11_DEVELOPMENT_ROADMAP.md` for task IDs and status.
 
 **Capacity changed on 2026-11-13: mid-term exams are finished.** Until finals the owner is free, so plan on roughly 3–4 h a day instead of 1.5–2 h, and expect two roadmap sessions per sitting rather than one. Every task still ends at a committable point, and the cut list still exists — more hours is a reason to go deeper on the leakage audit, the error analysis and the README, not a reason to add scope nobody asked for.
 

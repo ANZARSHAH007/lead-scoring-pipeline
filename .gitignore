@@ -33,8 +33,6 @@ __pycache__/
 htmlcov/
 .coverage
 
-# streamlit
-.streamlit/secrets.toml
 
 # os / editor
 .DS_Store

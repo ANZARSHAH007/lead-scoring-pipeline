@@ -1,5 +1,8 @@
 # 05 — Technical Architecture
 
+> **Note, 2026-11-27 (D-038):** where this document says *Streamlit*, the surface is now the Next.js app in `web/`. The flows, states, colours and rules below are unchanged and were what the new front end was built from — only the technology named is different. Sections that describe Streamlit mechanics specifically are stale and marked as such in docs/11.
+
+
 ## Shape of the system
 
 Two halves joined by one file. **Training** produces a versioned model; **serving** only loads it. That split means the model can be retrained without touching the API, and a bad model is rolled back by swapping one file.

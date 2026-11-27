@@ -32,7 +32,6 @@ dependencies = [
   "matplotlib>=3.9",
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
-  "streamlit>=1.39",
 ]
 
 [project.optional-dependencies]

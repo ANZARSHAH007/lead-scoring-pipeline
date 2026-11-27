@@ -1,6 +1,6 @@
 # Two services from one image (task T-602).
 #
-# Same build, two entrypoints, so the API and the dashboard cannot drift apart. The dashboard
+# One service: the API. The browser front end in web/ is a separate Node app with its own
 # waits for the API's healthcheck rather than starting beside it and showing "service not
 # responding" for the first ten seconds.
 #
@@ -9,7 +9,6 @@
 #
 #   docker compose up --build
 #   API        http://localhost:8000/docs
-#   Dashboard  http://localhost:8501
 
 services:
   api:
@@ -33,19 +32,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 40s
-    restart: unless-stopped
-
-  dashboard:
-    image: leadscore:local
-    command: ["dashboard"]
-    depends_on:
-      api:
-        condition: service_healthy
-    ports:
-      - "8501:8501"
-    environment:
-      # Service name, not localhost: inside the compose network the API is reachable by name.
-      LEADSCORE_API_BASE_URL: http://api:8000
     restart: unless-stopped
 
 volumes:

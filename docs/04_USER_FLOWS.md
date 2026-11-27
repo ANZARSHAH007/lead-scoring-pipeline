@@ -1,5 +1,8 @@
 # 04 — Flows
 
+> **Note, 2026-11-27 (D-038):** where this document says *Streamlit*, the surface is now the Next.js app in `web/`. The flows, states, colours and rules below are unchanged and were what the new front end was built from — only the technology named is different. Sections that describe Streamlit mechanics specifically are stale and marked as such in docs/11.
+
+
 Two kinds of flow: **pipeline flows** (what the system does, no human watching) and **surface flows** (the three dashboard journeys). Exceptional paths are listed with each.
 
 ## Pipeline flow 1 — Train a model

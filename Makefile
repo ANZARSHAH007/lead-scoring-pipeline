@@ -12,7 +12,7 @@ else
 	BIN := $(VENV)/bin
 endif
 
-.PHONY: help venv install install-min lock doctor lint format test test-cov smoke train publish serve dashboard docker clean
+.PHONY: help venv install install-min lock doctor lint format test test-cov smoke train publish serve web docker clean
 
 help:
 	@echo "venv         create $(VENV) with $(PY)"
@@ -28,14 +28,14 @@ help:
 	@echo "train        train, evaluate once, write models/ + reports/  [Phase 3+]"
 	@echo "publish      fill the README numbers from the model card     [Phase 4+]"
 	@echo "serve        run the API on :8000                     [Phase 5+]"
-	@echo "dashboard    run the Streamlit dashboard on :8501     [Phase 6+]"
+	@echo "web          run the Next.js front end on :3000       [Phase 6+]"
 	@echo "docker       build and run both services              [Phase 6+]"
 
 venv:
 	$(PY) -m venv $(VENV)
 	$(BIN)/python -m pip install --upgrade pip
 
-# Full install. Pulls lightgbm, mlflow, shap, streamlit and friends — hundreds of MB.
+# Full install. Pulls lightgbm, mlflow, shap and friends — hundreds of MB.
 install:
 	$(BIN)/python -m pip install -e ".[dev]"
 
@@ -81,8 +81,10 @@ publish:
 serve:
 	$(BIN)/python -m uvicorn leadscore.api.main:app --host 0.0.0.0 --port 8000 --reload
 
-dashboard:
-	$(BIN)/python -m streamlit run dashboard/app.py
+# The front end is a separate Node app and a client of the API, not part of this package.
+# It needs the API running; see web/README.md.
+web:
+	cd web && npm run dev
 
 docker:
 	docker compose up --build

@@ -57,7 +57,6 @@ REQUIRED = {
 OPTIONAL = {
     "fastapi": "the API (Phase 5)",
     "uvicorn": "serving the API (Phase 5)",
-    "streamlit": "the dashboard (Phase 6)",
     "shap": "score explanations (Phase 4)",
 }
 

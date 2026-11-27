@@ -65,7 +65,7 @@ jobs:
         run: python scripts/doctor.py
 
       - name: Lint
-        run: ruff check src tests scripts dashboard
+        run: ruff check src tests scripts
 
       - name: Tests
         run: python -m pytest -q
@@ -115,16 +115,15 @@ jobs:
       # container on a missing libgomp.so.1 (D-032). Importing every third-party package the
       # image is meant to contain puts that in the first line of output instead.
       #
-      # `--entrypoint python` is required because the image's entrypoint takes a mode name
-      # (api | dashboard | both), not a command. `dashboard.client` is in the list on
-      # purpose: the api-mode health check cannot see a broken dashboard (D-031).
+      # `--entrypoint python` is required because the image's entrypoint takes a mode name,
+      # not a command. Streamlit and `dashboard.client` used to be in this list; the image
+      # serves only the API now, and the browser front end is a separate Node app (D-038).
       - name: Imports work inside the image
         run: |
           docker run --rm --entrypoint python leadscore:ci -c "
-          import fastapi, lightgbm, shap, sklearn, streamlit, uvicorn
+          import fastapi, lightgbm, shap, sklearn, uvicorn
           import leadscore.api.main
-          import dashboard.client
-          print('imports ok - lightgbm', lightgbm.__version__, '| streamlit', streamlit.__version__)
+          print('imports ok - lightgbm', lightgbm.__version__, '| fastapi', fastapi.__version__)
           "
 
       # The check the owner's machine cannot run: start the container and ask it whether it
