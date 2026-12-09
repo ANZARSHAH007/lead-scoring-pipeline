@@ -111,7 +111,7 @@ gcloud builds submit \
 ```
 
 This uploads the directory (minus everything in `.gcloudignore`), builds the Dockerfile, and
-pushes the result. First build takes several minutes: LightGBM, SHAP and Streamlit are large.
+pushes the result. First build takes several minutes: LightGBM and SHAP are large.
 
 **`.gcloudignore` is doing something important here.** Without it, gcloud falls back to
 `.gitignore`, which excludes `models/` — the build would succeed and the container would die
@@ -139,7 +139,7 @@ gcloud run deploy leadscore \
   --min-instances 0 \
   --max-instances 2 \
   --timeout 120 \
-  --set-env-vars LEADSCORE_MODE=both
+  --set-env-vars LEADSCORE_CORS_ORIGINS=https://YOUR-FRONT-END.vercel.app
 ```
 
 Every flag is a decision, so here is why each one:
@@ -147,12 +147,12 @@ Every flag is a decision, so here is why each one:
 | Flag | Why |
 | --- | --- |
 | `--allow-unauthenticated` | it is a public demo; without this, every request needs a Google identity |
-| `--memory 1Gi` | measured need is ~400 MB (API 259 MB + dashboard 137 MB); 1 GiB leaves real headroom and still fits the free allowance |
+| `--memory 1Gi` | measured need is ~260 MB for the API alone (the 137 MB dashboard is gone, D-038); 1 GiB leaves real headroom and still fits the free allowance |
 | `--cpu-boost` | extra CPU during startup, which is when the model loads — this is the cold-start fix |
 | `--min-instances 0` | scale to zero. An idle demo then costs nothing, at the price of a cold start |
 | `--max-instances 2` | a cap so a traffic spike cannot run up a bill |
 | `--timeout 120` | a 1,000-lead batch is slower than a default-length request |
-| `LEADSCORE_MODE=both` | one container runs the API on loopback and the dashboard on `$PORT`, which Cloud Run sets |
+| `LEADSCORE_CORS_ORIGINS` | **the one setting every deployment must change.** A browser blocks a cross-origin request the server has not allowed, so the front end's real origin has to be named here - never `*`, which cannot carry credentials and advertises the API as open to everything (docs/09). The default is `localhost:3000`, which is useless in production. Set it once the front end has a URL, then redeploy. |
 
 The command prints a URL ending in `.run.app`. That is your demo link.
 
@@ -162,19 +162,25 @@ The command prints a URL ending in `.run.app`. That is your demo link.
 SERVICE_URL=$(gcloud run services describe leadscore --region asia-south1 --format='value(status.url)')
 echo "$SERVICE_URL"
 
-curl -fsS "$SERVICE_URL/_stcore/health"     # the dashboard answers
+curl -fsS "$SERVICE_URL/health"
+curl -fsS "$SERVICE_URL/model-info" | head -c 400
+
+curl -fsS -X POST "$SERVICE_URL/score"   -H "content-type: application/json"   -d '{"prospect_id":"deploy-check","lead_origin":"Lead Add Form","total_time_spent_on_website":1532}'
 ```
 
-Then open the URL in a browser and check the four things:
+Check four things:
 
-1. three pages load, **Rank leads** is the default;
-2. the sample CSV downloads, and uploading it back scores and sorts;
-3. the **Model card** page shows the version that matches `models/model_card.json`;
-4. the footer names that version on every page.
+1. `/health` returns `"model_loaded": true` and a `model_version` matching
+   `models/model_card.json` — if it does not, the image was built from a stale `models/`;
+2. `/score` returns a score in 0–100, a grade in A/B/C, and exactly three reasons;
+3. `$SERVICE_URL/docs` opens in a browser — this service **is** the public API surface;
+4. once the front end is deployed, it can reach this service. Until `LEADSCORE_CORS_ORIGINS`
+   names the front end's origin, the browser blocks every request from it, with nothing in
+   the Cloud Run logs to say why.
 
-The API is internal in this mode, so there is no public `/docs`. If you want the API public
-too, deploy a second service from the same image with `LEADSCORE_MODE=api` — same image, a
-different revision, which is the whole point of building it this way.
+**This service is the API only** (D-038). `/docs` and `/openapi.json` are public, which is
+deliberate for a demo but is the opposite of what this guide used to claim. The three pages a
+reader sees are the separate Next.js app in `web/`, which deploys on its own.
 
 ## 8. Watch it, and know what it costs
 
@@ -214,7 +220,7 @@ migration, nothing to unwind — the property docs/12 described, now actually tr
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `no model at /app/models/model.joblib` | `models/` not uploaded | confirm `.gcloudignore` exists and does **not** list `models/` |
-| `Container failed to start and listen on PORT` | the dashboard is not on `$PORT` | `LEADSCORE_MODE=both` must be set; the entrypoint reads `$PORT` for Streamlit |
+| `Container failed to start and listen on PORT` | the process is not bound to `$PORT` | `docker/entrypoint.sh` reads `$PORT` first and Cloud Run injects it. If this fires, that line has regressed - and nothing in CI would have caught it, because CI always runs the container on 8000 with no `PORT` set |
 | build fails on the base image digest | the pinned digest is unavailable | resolve the current `python:3.11-slim` digest deliberately and update both `FROM` lines |
 | `PERMISSION_DENIED` enabling services | billing not linked | step 2 |
 | first request takes 20+ seconds | cold start loading the model | expected with `--min-instances 0`; say so beside the link, or set `--min-instances 1` and accept the cost |

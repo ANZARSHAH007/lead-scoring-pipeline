@@ -110,7 +110,7 @@ def test_the_gate_reports_real_numbers_for_a_real_model(split, settings, fitted_
         feature_names=_feature_names(split, settings),
         settings=settings,
     )
-    assert len(gate.checks) == 5
+    assert len(gate.checks) == 6
     for check in gate.checks:
         assert check.value not in (None, "")
         assert check.why

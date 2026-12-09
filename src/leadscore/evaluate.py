@@ -104,15 +104,40 @@ def record_opening(reader: str, rows: int, fingerprint_hex: str) -> None:
         )
 
 
-def fingerprint(index: pd.Index) -> str:
-    """A stable hash of the held-out row identifiers.
+def fingerprint(held_out: pd.DataFrame | pd.Index, labels: pd.Series | None = None) -> str:
+    """A stable hash of the held-out rows: their contents, not their positions.
 
-    Published in the model card so two runs can be compared: same hash, same held-out rows,
+    Published in the model card so two runs can be compared: same hash, same held-out data,
     comparable metrics. A changed hash is not a failure — it means the seed or the upload
     changed, and that the two sets of numbers are not about the same question.
+
+    **This used to hash `sorted(index.to_list())`, which is the CSV's `RangeIndex` — row
+    numbers.** So it could not detect a changed dataset at all: an audit zeroed every
+    `Total Time Spent on Website`, overwrote every `Lead Origin` with a fake value, and
+    replaced every `Prospect ID`, and the fingerprint stayed `e30abe9c3fe596c1` through all
+    three. CI treats an exact match as proof that "the held-out rows did not move", which was
+    the one thing it could not establish (D-039).
+
+    Hashing the rendered values instead is version-stable in a way `hash_pandas_object` is
+    not, and it detects a retyped column, an edited value and a moved row alike. The
+    identifiers themselves are not available here: the split carries only the admissible
+    feature columns, by design.
+
+    Passing a bare `Index` still works and still hashes positions — it is the weak form, kept
+    only so an index can be fingerprinted where no frame exists, and it is not what the
+    pipeline calls.
     """
-    joined = ",".join(str(value) for value in sorted(index.to_list()))
-    return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+    if isinstance(held_out, pd.Index):
+        joined = ",".join(str(value) for value in sorted(held_out.to_list()))
+        return hashlib.sha256(joined.encode("utf-8")).hexdigest()[:16]
+
+    frame = held_out.sort_index()
+    if labels is not None:
+        frame = frame.assign(**{cfg.TARGET: labels.reindex(frame.index)})
+    # Columns sorted so a reordered frame of the same data hashes the same; `index=True` so a
+    # row moving to a different position does not.
+    rendered = frame.reindex(sorted(frame.columns), axis=1).to_csv(index=True)
+    return hashlib.sha256(rendered.encode("utf-8")).hexdigest()[:16]
 
 
 # ---------------------------------------------------------------------------
@@ -529,6 +554,19 @@ def quality_gate(
             threshold=settings.gate_max_brier,
             why="a sharper ranking that lies about probabilities is a regression",
         ),
+        # Brier was the only metric held to an absolute ceiling and to nothing else, so a
+        # candidate at Brier 0.175 with a respectable ROC-AUC passed the whole gate while
+        # being far worse than logistic regression's 0.152 at the one thing Brier measures.
+        # docs/02 FR-10 asks for exactly this comparison; it had never been implemented
+        # (D-039). Mirrors the ROC-AUC check above, against the same baseline.
+        GateCheck(
+            name="beats the linear baseline on Brier",
+            passed=candidate.brier <= linear.brier,
+            value=round(candidate.brier, 4),
+            threshold=round(linear.brier, 4),
+            why="a booster whose probabilities are further from reality than a linear "
+            "model's has not earned the extra complexity",
+        ),
         GateCheck(
             name="Capture@20% beats random and the one-rule baseline",
             passed=candidate.capture_at_20 > 0.20
@@ -644,9 +682,19 @@ def build_model_card(
     }
 
 
-def write_model_card(card: dict[str, object], settings: cfg.Settings) -> Path:
-    """Write `models/model_card.json`, creating the directory if needed."""
-    path = cfg.resolve(settings.model_card_path)
+def write_model_card(
+    card: dict[str, object], settings: cfg.Settings, path: Path | None = None
+) -> Path:
+    """Write the model card, creating the directory if needed.
+
+    `path` overrides the destination. It exists for one case: a run that **failed** the
+    quality gate still has to leave its numbers somewhere a human can read, but must not
+    leave them at `settings.model_card_path`, because the API loads that file in preference
+    to the card inside the model bundle. Writing there on a failed run left the new card
+    beside the previous run's model, so `/model-info` reported a version, grade cut-offs and
+    metrics belonging to a model that was never saved (D-039).
+    """
+    path = path or cfg.resolve(settings.model_card_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(card, indent=2, default=str) + "\n", encoding="utf-8")
     return path
@@ -684,7 +732,7 @@ def evaluate_on_test(
                 "comparable. Build every split from the same frame, seed and test_size."
             )
 
-    hex_digest = fingerprint(reference.x_test.index)
+    hex_digest = fingerprint(reference.x_test, reference.y_test)
     record_opening(reader, len(reference.x_test), hex_digest)
 
     metrics: list[Metrics] = []
@@ -1009,13 +1057,18 @@ def _error_group_section(
     return lines
 
 
+#: Limits that are true of every run. **Nothing run-specific belongs here** - this tuple
+#: cannot follow a measurement, and it used to claim "Calibration is fitted on this one
+#: snapshot" while the chosen method was "none", i.e. no calibrator existed at all (D-039).
+#: A fact that depends on the run goes in the card's own `calibration` block, which the
+#: model card page reads.
 LIMITATIONS: tuple[str, ...] = (
     "Scores one public dataset of 9,240 leads from a single education provider; nothing "
     "here transfers to another business without re-measurement.",
     "No column filled in after a human contacted the lead is used, so the model is weaker "
     "than published results on this dataset that use `Tags` - deliberately.",
-    "Calibration is fitted on this one snapshot with no drift monitoring; the probabilities "
-    "are trustworthy only while the lead mix resembles the training mix.",
+    "Measured on one snapshot with no drift monitoring; the probabilities are trustworthy "
+    "only while the lead mix resembles the training mix.",
     "Explanations are feature attributions, not causes. A high score is not advice about "
     "what to change.",
 )

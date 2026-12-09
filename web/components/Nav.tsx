@@ -94,23 +94,26 @@ export function Nav() {
               : "border-border text-muted-fg"
           }`}
         >
+          {/* "API up" / "API unreachable" is developer vocabulary, and it sat in the
+              persistent chrome of all three pages. The reader-facing name for the thing is
+              the scoring service, which the error screen already calls it (D-039). */}
           {down ? (
-            <span>API unreachable</span>
+            <span>Scoring service not responding</span>
           ) : health ? (
             <>
-              <span className="block">API up</span>
-              <span className="tnum mt-0.5 block text-[11px] break-all">
+              <span className="block">Scoring service ready</span>
+              <span className="tnum mt-0.5 block text-xs break-all">
                 {health.model_version}
               </span>
             </>
           ) : (
-            <span>checking the API…</span>
+            <span>Checking…</span>
           )}
         </div>
 
-        <p className="hidden text-xs leading-relaxed text-muted-fg lg:block">
-          13 admissible fields. Columns the sales team fills in after contact are excluded
-          by design.
+        <p className="hidden max-w-[22ch] text-xs leading-relaxed text-muted-fg lg:block">
+          Uses 13 details known the moment a lead arrives. Anything your team fills in after
+          contacting them is deliberately left out.
         </p>
       </div>
     </nav>

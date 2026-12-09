@@ -517,7 +517,7 @@ def ship(
 
     # 6. T-407 - the card and the report
     version = ev.model_version(params, feature_names, settings)
-    test_fingerprint = ev.fingerprint(split.x_test.index)
+    test_fingerprint = ev.fingerprint(split.x_test, split.y_test)
     card = ev.build_model_card(
         version=version,
         selection={
@@ -538,7 +538,6 @@ def ship(
         test_fingerprint=test_fingerprint,
         feature_names=feature_names,
     )
-    card_path = ev.write_model_card(card, settings)
     report_path = ev.write_evaluation_report(
         metrics=metrics,
         deciles=deciles,
@@ -554,7 +553,16 @@ def ship(
         test_fingerprint=test_fingerprint,
     )
 
-    # 7. the artifact, written only if the gate passed
+    # 7. the artifact AND the card, written only if the gate passed.
+    #
+    # The card used to be written unconditionally, above, while only the model was gated.
+    # A failed run therefore left a NEW card describing a model that was never saved, beside
+    # the OLD model.joblib from the last passing run - and the API prefers the card on disk
+    # over the one inside the bundle, so it would then serve the old model's probabilities
+    # under the new model's version string, with the new card's grade cut-offs and its
+    # unshipped metrics on /model-info. Nothing anywhere read `quality_gate.passed` to
+    # notice. The evaluation report above is still written either way: a failed run has to
+    # leave its evidence somewhere, and reports/ is not read by the serving lane (D-039).
     model_path = None
     if gate.passed:
         model_path = ev.save_model_bundle(
@@ -563,8 +571,19 @@ def ship(
             card=card,
             settings=settings,
         )
+        card_path = ev.write_model_card(card, settings)
     else:
-        LOGGER.error("quality gate failed; the model was not written")
+        # The card is still written, because a failed run has to leave its evidence - but
+        # NOT where the serving lane reads it. `reports/` is not read by the API.
+        card_path = ev.write_model_card(
+            card, settings, path=cfg.resolve(settings.reports_dir) / "model_card_rejected.json"
+        )
+        LOGGER.error(
+            "quality gate failed; the model was not written, and the card went to %s instead "
+            "of models/. The previous model and its card are untouched, so the API keeps "
+            "serving a matched pair.",
+            card_path,
+        )
 
     return {
         "metrics": metrics,

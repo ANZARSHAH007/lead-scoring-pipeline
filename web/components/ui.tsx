@@ -7,7 +7,7 @@
  */
 
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, WarningCircle } from "@phosphor-icons/react/dist/ssr";
+import { ArrowClockwise, ArrowDown, ArrowUp, WarningCircle } from "@phosphor-icons/react/dist/ssr";
 
 import type { Reason } from "@/lib/api";
 
@@ -53,7 +53,12 @@ export function StatTile({
     <div className="animate-rise flex h-full flex-col justify-center gap-1 rounded-card border border-border bg-card px-6 py-4 shadow-sm">
       <div className="tnum text-2xl leading-none font-semibold text-primary">{value}</div>
       <div className="text-xs tracking-wide text-muted-fg">{label}</div>
-      {hint ? <div className="text-xs text-muted-fg/80">{hint}</div> : null}
+      {/* `hint` is where a metric stops being jargon. It carries the one-line meaning, in
+          the reader's words, next to the number rather than in a tooltip - a tooltip does
+          not exist on a touch screen. The muted/80 tint it used to have measured 4.54:1 on
+          a card and 4.41:1 on the page background, i.e. one rounding from failing; the
+          full-strength token is 7.58:1 (D-039). */}
+      {hint ? <div className="text-xs leading-snug text-muted-fg">{hint}</div> : null}
     </div>
   );
 }
@@ -96,29 +101,52 @@ export function ReasonRow({ reason }: { reason: Reason }) {
 
 /**
  * The one screen for "the scoring service is not responding", shared by every page because
- * the page specs ask for exactly that. It names the command that fixes it, since in
- * development the usual cause is that the API simply is not running.
+ * the page specs ask for exactly that.
+ *
+ * This used to print `.venv\Scripts\python -m uvicorn ...` as its body, on all three pages.
+ * On a public demo link, a reader whose first click lands on a cold service was shown a
+ * Python invocation - the single clearest instance of the complaint that started this work.
+ * The command is genuinely useful in development and useless to everyone else, so it is
+ * behind `NODE_ENV` now, and the screen leads with a **retry** instead (D-039): the upload
+ * or the typed form is still in state, so retrying is one call away and was previously
+ * impossible without reloading.
  */
-export function ServiceDown({ detail }: { detail?: string }) {
+export function ServiceDown({ detail, onRetry }: { detail?: string; onRetry?: () => void }) {
   return (
     <div
       role="alert"
       className="rounded-card border border-destructive/30 bg-card p-6 shadow-sm"
     >
       <div className="flex items-start gap-3">
-        <WarningCircle size={22} weight="bold" aria-hidden="true" className="mt-0.5 text-destructive" />
+        <WarningCircle size={22} weight="bold" aria-hidden="true" className="mt-0.5 shrink-0 text-destructive" />
         <div className="space-y-3">
           <p className="font-semibold text-foreground">
             The scoring service is not responding.
           </p>
           <p className="text-sm text-muted-fg">
-            Nothing was lost — whatever you typed or uploaded is still here. Start the API
-            with:
+            Nothing was lost — whatever you typed or uploaded is still here. This page talks
+            to a separate scoring service over the network, and that service is not answering
+            right now.
           </p>
-          <pre className="overflow-x-auto rounded-control bg-muted px-3 py-2 font-mono text-xs text-body">
-            .venv\Scripts\python -m uvicorn leadscore.api.main:app --port 8000
-          </pre>
-          {detail ? <p className="font-mono text-xs text-muted-fg">{detail}</p> : null}
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="inline-flex min-h-11 items-center gap-2 rounded-control border-2 border-primary px-6 py-3 font-semibold text-primary transition-colors hover:bg-primary hover:text-on-primary"
+            >
+              <ArrowClockwise size={18} weight="bold" aria-hidden="true" />
+              Try again
+            </button>
+          ) : null}
+          {process.env.NODE_ENV === "development" ? (
+            <>
+              <p className="text-sm text-muted-fg">Start it with:</p>
+              <pre className="overflow-x-auto rounded-control bg-muted px-3 py-2 font-mono text-xs text-body">
+                .venv\Scripts\python -m uvicorn leadscore.api.main:app --port 8000
+              </pre>
+              {detail ? <p className="font-mono text-xs text-muted-fg">{detail}</p> : null}
+            </>
+          ) : null}
         </div>
       </div>
     </div>

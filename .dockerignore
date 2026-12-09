@@ -49,3 +49,7 @@ scripts/
 Makefile
 docker-compose.yml
 .dockerignore
+
+# The browser front end is a separate Node app (D-038). The Dockerfile copies nothing from
+# it, so the whole directory stays out of the build context (D-039).
+web/

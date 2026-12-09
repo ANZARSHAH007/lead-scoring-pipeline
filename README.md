@@ -13,7 +13,7 @@ This is project P1 of a seven-project AI-engineering portfolio. The deliverable 
 <!-- headline:start -->
 > If sales calls only the top 20% of scored leads, they reach **44.1%** of all conversions.
 
-Measured once on 1,848 held-out leads the model never saw (fingerprint `e30abe9c3fe596c1`), by model version `20261121-6ae06cc8`. Quality gate: **passed**.
+Measured once on 1,848 held-out leads the model never saw (fingerprint `96bd2303a5905bf5`), by model version `20261209-6ae06cc8`. Quality gate: **passed**.
 <!-- headline:end -->
 
 **Capture@20%** is the headline metric, and every other metric supports it. The block above is generated from `models/model_card.json` by `scripts/publish_results.py`, so the README and the card cannot disagree.
@@ -106,7 +106,7 @@ Stated plainly, because a reviewer will look for these:
 
 ## Quickstart
 
-Python 3.11 or newer. No other tool is required.
+Python 3.11 or newer for the pipeline and the API. **Node 20 or newer and npm** for the browser front end in `web/` (step 7). Nothing else is required.
 
 ```bash
 # 1. environment
@@ -167,19 +167,22 @@ curl -X POST http://localhost:8000/score \
 ```json
 {
   "prospect_id": "demo-1",
-  "score": 92,
+  "score": 87,
+  "probability": 0.8702195317425178,
   "grade": "A",
   "reasons": [
-    {"feature": "current_occupation", "direction": "up", "text": "Is working or self-employed, which converts well"},
     {"feature": "total_time_spent_on_website", "direction": "up", "text": "Spent a long time on the website"},
+    {"feature": "current_occupation", "direction": "up", "text": "Is working or self-employed, which converts well"},
     {"feature": "lead_origin", "direction": "up", "text": "Arrived through a channel that converts well"}
   ],
-  "model_version": "20261118-6ae06cc8"
+  "model_version": "20261209-6ae06cc8",
+  "scored_at": "2026-12-09T09:25:31.607953Z"
 }
 ```
 
-That is a real response from a real run, trimmed for width. A lead with nothing known and no
-time on the site scores **4, grade C** from the same model. The request accepts only the 13
+That is a real response, pasted from running the request above against model
+`20261209-6ae06cc8`. A lead with nothing known and no time on the site scores **31, grade B**
+from the same model. The request accepts only the 13
 columns known when a lead arrives — send `last_activity` and you get a `422`, because that
 column is filled in *after* sales has made contact and the model is not allowed to see it.
 Full contract in [docs/07_API_DOCUMENTATION.md](docs/07_API_DOCUMENTATION.md).
@@ -199,7 +202,7 @@ Each target is one command; `make help` lists them. `make` is not installed on t
 | `make doctor` | `.venv/Scripts/python scripts/doctor.py` |
 | `make lint` | `.venv/Scripts/ruff check src tests scripts` |
 | `make smoke` | `.venv/Scripts/python -m pytest tests/test_smoke.py -v` |
-| `make lock` | `.venv/Scripts/python -m pip freeze --exclude-editable > requirements.lock` |
+| `make lock` | `.venv/Scripts/python scripts/lock.py` |
 | `make test` | `.venv/Scripts/python -m pytest` |
 | `make train` | `.venv/Scripts/python -m leadscore.train` |
 | `make publish` | `.venv/Scripts/python scripts/publish_results.py` |

@@ -1,6 +1,6 @@
 # 04 - Evaluation, calibration and the quality gate
 
-Model version `20261121-6ae06cc8`, written by `python -m leadscore.train`.
+Model version `20261209-6ae06cc8`, written by `python -m leadscore.train`.
 
 ## The headline
 
@@ -16,7 +16,7 @@ A random ranking reaches 20%. A flawless ranking would reach 52.0% at this depth
 | --- | --- |
 | Held-out rows | 1,848 |
 | Conversions among them | 712 |
-| Fingerprint of the held-out row ids | `e30abe9c3fe596c1` |
+| Fingerprint of the held-out row ids | `96bd2303a5905bf5` |
 | Reads recorded in this run | 1 |
 
 The fingerprint is a hash of the held-out row identifiers. The same value across runs means the same rows were held back, so two sets of numbers are about the same question; a different value means the seed or the upload changed. Every number below comes from that single read, and nothing in Phase 3 chose a model using any of them.
@@ -74,13 +74,14 @@ Cut-offs are set on out-of-fold validation scores from the training split, never
 
 ## Quality gate
 
-**PASSED** - 5 checks.
+**PASSED** - 6 checks.
 
 | Check | Value | Threshold | Verdict | Why it exists |
 | --- | ---: | ---: | --- | --- |
 | beats the linear baseline on ROC-AUC | 0.8645 | 0.8499 | pass | a gradient booster that cannot beat logistic regression has no reason to exist |
 | ROC-AUC floor | 0.8645 | 0.8 | pass | below this the ranking is too weak to change who gets called |
 | Brier ceiling | 0.142 | 0.18 | pass | a sharper ranking that lies about probabilities is a regression |
+| beats the linear baseline on Brier | 0.142 | 0.1521 | pass | a booster whose probabilities are further from reality than a linear model's has not earned the extra complexity |
 | Capture@20% beats random and the one-rule baseline | 0.441 | 0.3525 | pass | the headline claim is about calling the top 20%, so this is the bar that matters |
 | no banned column reaches the model | 13 source columns, banned: none | 13 admissible columns, no leakage column | pass | the leakage rule is the project's whole point (CLAUDE.md rule 1) |
 
@@ -137,7 +138,7 @@ Shared traits: `{"Lead Origin": {"API": 13, "Landing Page Submission": 7}, "Lead
 
 - Scores one public dataset of 9,240 leads from a single education provider; nothing here transfers to another business without re-measurement.
 - No column filled in after a human contacted the lead is used, so the model is weaker than published results on this dataset that use `Tags` - deliberately.
-- Calibration is fitted on this one snapshot with no drift monitoring; the probabilities are trustworthy only while the lead mix resembles the training mix.
+- Measured on one snapshot with no drift monitoring; the probabilities are trustworthy only while the lead mix resembles the training mix.
 - Explanations are feature attributions, not causes. A high score is not advice about what to change.
 
 One more number worth keeping in view: the spreadsheet sort a sales manager already does reaches 35.3% at the same depth. The model is worth 8.8 percentage points of captured conversions on top of that, which is the honest size of the win.

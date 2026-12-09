@@ -204,18 +204,63 @@ class GradeBand(BaseModel):
     min_score: int
 
 
+class Headline(BaseModel):
+    """The card's own one-sentence summary of what the model buys you.
+
+    `says` is plain English written by the training run — "calling the top 20% of scored
+    leads reaches 44.1% of all conversions". It exists so that no client has to invent a
+    sentence about a metric, and so the sentence a reader sees is the one a logged run
+    produced. Serving it is the whole point of this model (D-039).
+    """
+
+    metric: str
+    value: float
+    says: str
+
+
+class GainPoint(BaseModel):
+    """One decile of the cumulative gain curve, straight from the card's `decile_lift`.
+
+    `cumulative_capture` at decile 2 is the headline Capture@20% by construction, which is
+    why the curve and the headline cannot disagree.
+    """
+
+    decile: int
+    leads: int
+    conversions: int
+    conversion_rate: float
+    lift: float
+    cumulative_capture: float
+
+
 class ModelInfoResponse(BaseModel):
-    """Read from the model card, never recomputed."""
+    """Read from the model card, never recomputed.
+
+    **Every metric is `float | None`, and a metric the card does not carry is `None` — never
+    `0.0`.** A zero default is a fabricated measurement (CLAUDE.md rule 6), and it also makes
+    a client's "not measured" branch unreachable, which is exactly what happened before D-039:
+    the front end checked `typeof value === "number"` against an endpoint that could only ever
+    send a number.
+    """
 
     model_config = ConfigDict(protected_namespaces=())
 
     model_version: str
     trained_at: str
     algorithm: str
+    calibration: str = Field(
+        description="The calibration method actually applied; 'none' when no calibrator "
+        "improved out-of-fold Brier, which is the measured outcome on this snapshot (D-020).",
+    )
+    headline: Headline | None = None
     features: list[str]
     excluded_as_leakage: list[str]
-    metrics: dict[str, float]
-    baselines: dict[str, dict[str, float]]
+    metrics: dict[str, float | None]
+    baselines: dict[str, dict[str, float | None]]
+    gain_curve: list[GainPoint] = Field(
+        default_factory=list,
+        description="Cumulative gain by decile. Empty when the card has no decile table.",
+    )
     grade_bands: dict[str, GradeBand]
     limits: list[str]
 

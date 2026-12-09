@@ -63,22 +63,44 @@
   --font-mono: var(--font-fira-code), ui-monospace, monospace;
 }
 
-html {
-  color-scheme: light; /* this design system is light-only (docs/08) */
-}
+/* These element rules live in `@layer base` deliberately.
+   Unlayered, they outrank every Tailwind utility regardless of specificity, because
+   unlayered normal declarations beat all layers - so `className="text-muted-fg"` on an h2
+   was silently ignored across the whole app and every band label rendered as
+   `--color-foreground` instead. The layer puts them back where a utility can override
+   them, which is what the design system assumes (D-039). */
+@layer base {
+  html {
+    color-scheme: light; /* this design system is light-only (docs/08) */
+  }
 
-body {
-  background: var(--color-background);
-  color: var(--color-body);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
+  body {
+    background: var(--color-background);
+    color: var(--color-body);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
 
-h1,
-h2,
-h3 {
-  font-family: var(--font-mono);
-  color: var(--color-foreground);
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-mono);
+    color: var(--color-foreground);
+  }
+
+  /* A clickable thing must look clickable. Tailwind v4's preflight does not set this and
+     browsers default `<button>` to `cursor: default`, so every button in the app was
+     missing it - which MASTER.md lists as a forbidden pattern by name. */
+  button:not(:disabled),
+  summary,
+  label:has(input[type="checkbox"]),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
 }
 
 /* Numbers are tabular everywhere, so a column of scores lines up digit under digit. */

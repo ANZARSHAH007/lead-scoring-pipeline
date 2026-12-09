@@ -46,3 +46,13 @@ reports/*.md
 
 # `models/` is deliberately NOT ignored here. The image copies the model in, and the
 # container refuses to start without it.
+
+# The front end deploys separately (D-038) and the image copies nothing from `web/`, so none
+# of this belongs in a Cloud Build context. Measured on 2026-12-09: `web/node_modules` is
+# 588 MB and `web/.next` is 190 MB, so without these four lines every `gcloud builds submit`
+# uploads 778 MB of reproducible Node output. Both this file and `.dockerignore` predate
+# `web/` by about eight days, which is why the gap existed (D-039).
+web/node_modules/
+web/.next/
+web/out/
+web/.turbo/

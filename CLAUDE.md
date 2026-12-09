@@ -27,13 +27,13 @@ When work is ready for review, end with: what changed and why, the verification 
 
 ## Before you change anything
 
-- Read `docs/05_TECHNICAL_ARCHITECTURE.md` for module boundaries, and the doc for the specific area (API → 07, data → 06, UI → 08 plus `design-system/lead-scoring-pipeline/MASTER.md`).
+- Read `docs/05_TECHNICAL_ARCHITECTURE.md` for module boundaries, and the doc for the specific area (API → 07, data → 06). For the UI the sources of record are `design-system/lead-scoring-pipeline/MASTER.md` and the page specs in `design-system/lead-scoring-pipeline/pages/*.md` — the Next.js app was built from those — plus `web/README.md`. `docs/08_UI_UX_DESIGN_SYSTEM.md` is still the colour, chart and accessibility rulebook, but its Streamlit sections are superseded (D-038).
 - Check `docs/13_ASSUMPTIONS_AND_OPEN_QUESTIONS.md`. If your task depends on an open question, ask before guessing.
 - Respect the existing structure: anything that runs in production lives in `src/leadscore/`; notebooks are for exploring only and never imported by `src/`.
 
 ## Code conventions
 
-- Python 3.12. Dependencies managed with `uv`; add one only with a stated reason, and record it in `docs/14_CHANGELOG_AND_DECISIONS.md`.
+- **Python 3.11**, everywhere: `.venv` is 3.11.9, `pyproject.toml` requires `>=3.11` and targets `py311`, the Dockerfile pins `python:3.11-slim` and CI sets 3.11. Dependencies are installed with **pip into a venv**, per OQ-2, resolved 2026-11-13; `pyproject.toml` stays uv-compatible and `uv sync` works, but it is not the tested path. This line said "Python 3.12" and "managed with `uv`" until 2026-12-09, and both halves were false. Add a dependency only with a stated reason, recorded in `docs/14_CHANGELOG_AND_DECISIONS.md`.
 - All feature lists, paths, thresholds and the random seed live in `src/leadscore/config.py`. No magic numbers in training or serving code.
 - Raw data is validated by the `pandera` schema in `src/leadscore/schema.py` before anything else touches it. A missing or retyped column must fail loudly, not silently.
 - Every transform sits inside a scikit-learn `Pipeline` / `ColumnTransformer`, so training and serving apply identical preprocessing. Never preprocess by hand in the API.
@@ -46,7 +46,7 @@ When work is ready for review, end with: what changed and why, the verification 
 - The train/test split happens once, stratified on `Converted`, with the config seed. All model choice happens on cross-validation inside the training split. **The test set is touched once, at the end.** If you have already used the test set, say so rather than quietly reusing it.
 - A new model replaces the current one only if it passes the quality gate in `src/leadscore/evaluate.py`. Report the numbers; do not raise the gate to make a model pass.
 - Every training run is logged to MLflow with its parameters, metrics and the model. An untracked run did not happen.
-- Scores come from calibrated probabilities. Grades (A = top 20%, B = next 30%, C = rest) use cut-offs set on validation data, stored in the model card — never hardcoded in the UI.
+- Scores come from the model's **raw** probabilities. Three calibrators were measured out-of-fold during training and none beat the uncalibrated model's Brier (D-020), so the card records `calibration.method: "none"` and nothing is wrapped. The rule is "calibrated where a calibrator earns its place", measured and declined on this snapshot — this line asserted a calibrated score until 2026-12-09, which the model card had contradicted since 2026-11-18. Grades (A = top 20%, B = next 30%, C = rest) use cut-offs fitted on out-of-fold scores and stored in the model card — never hardcoded in the UI, and never defaulted in the API either (D-039).
 
 ## Behaviour rules
 
@@ -72,8 +72,11 @@ When work is ready for review, end with: what changed and why, the verification 
 
 `doctor → read docs → plan → implement → test → review against docs → fix → commit → update docs`
 
+Tests are two suites now, and both have to pass before anything is reported as working:
+`.venv/Scripts/python -m pytest` from the root (260 tests) and `npm test` from `web/`
+(42 tests). CI runs only the first.
+
 Start with `.venv/Scripts/python scripts/doctor.py`. It takes two seconds and tells an
 environment fault from a code fault; Phase 3 lost a training run to each kind. When the smoke
 test (`make smoke`) fails, run doctor before reading any code.
 
-Commit messages: imperative subject under 72 characters, body saying why. One logical change per commit.

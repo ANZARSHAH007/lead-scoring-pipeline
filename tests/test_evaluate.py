@@ -265,7 +265,7 @@ def test_a_good_model_passes_every_check(settings) -> None:
     )
     assert gate.passed, str(gate)
     assert gate.failures == []
-    assert len(gate.checks) == 5
+    assert len(gate.checks) == 6
 
 
 def test_a_model_that_cannot_beat_logistic_regression_is_rejected(settings) -> None:

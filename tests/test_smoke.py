@@ -168,7 +168,13 @@ def _shipped(settings: cfg.Settings):
 
 
 def test_the_publishing_chain_runs_end_to_end(settings: cfg.Settings) -> None:
-    """Calibrate, grade, open the test set once, gate, write the card and the report."""
+    """Calibrate, grade, open the test set once, gate, write the card and the report.
+
+    On this fixture the gate fails (see `test_a_failing_gate_does_not_write_a_model`), so the
+    card lands in `reports/` as `model_card_rejected.json` rather than in `models/`. Both are
+    `outcome["card_path"]`; the point of this test is that the chain completes and publishes
+    its evidence either way.
+    """
     outcome, _ = _shipped(settings)
 
     assert outcome["card_path"].exists()
@@ -200,7 +206,7 @@ def test_the_card_carries_the_numbers_the_readme_publishes(settings: cfg.Setting
     assert card["data"]["test_set_openings"] == 1
     assert card["data"]["test_set_fingerprint"]
     assert len(card["decile_lift"]) == 10
-    assert len(card["quality_gate"]["checks"]) == 5
+    assert len(card["quality_gate"]["checks"]) == 6
     assert card["grades"]["A_from_score"] > card["grades"]["B_from_score"]
     assert card["calibration"]["method"] in {"none", "sigmoid", "isotonic"}
     assert card["features"]["admissible_source_columns"] == list(cfg.shipping_features())
@@ -216,6 +222,31 @@ def test_the_leakage_row_is_measured_and_not_shipped(settings: cfg.Settings) -> 
     rows = {row["name"]: row for row in card["test_metrics"]}
     assert rows["lightgbm_leakage"]["roc_auc"] > rows["lightgbm_shipped"]["roc_auc"]
     assert "Tags" in card["features"]["excluded"]["banned_for_leakage"]
+
+
+def test_a_failing_gate_leaves_no_card_where_the_api_reads_it(
+    settings: cfg.Settings,
+) -> None:
+    """The card and the model are published together, or neither is (D-039).
+
+    This is the rule the API depends on and nothing used to enforce. `write_model_card` ran
+    unconditionally, so a failed run left a NEW card at `settings.model_card_path` beside the
+    PREVIOUS run's `model.joblib` - and `api.main.load_service` prefers the card on disk over
+    the one inside the bundle. The service then reported the unshipped model's version, grade
+    cut-offs and metrics while serving the old model's probabilities, and nothing anywhere
+    read `quality_gate.passed` to notice.
+    """
+    outcome, _ = _shipped(settings)
+    if outcome["gate"].passed:
+        pytest.skip("the fixture's model passed the gate; the refusal path is untested here")
+
+    assert outcome["model_path"] is None
+    # Nothing at the path the API loads.
+    assert not cfg.resolve(settings.model_card_path).exists()
+    # But the numbers are not lost: they are in reports/, which the serving lane never reads.
+    assert outcome["card_path"].exists()
+    assert outcome["card_path"].name == "model_card_rejected.json"
+    assert settings.reports_dir in outcome["card_path"].parents
 
 
 def test_a_failing_gate_does_not_write_a_model(settings: cfg.Settings) -> None:

@@ -11,6 +11,7 @@ import {
   type ModelInfo,
   type ScoreResult,
 } from "@/lib/api";
+import { labelFor } from "@/lib/labels";
 import { Band, GradeChip, Problem, ReasonRow, ServiceDown } from "@/components/ui";
 
 /* Field order follows how a rep learns about a lead, exactly as try-one-lead.md sets out:
@@ -65,23 +66,35 @@ export default function TryOneLeadPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [field, setField] = useState<string | undefined>();
   const [down, setDown] = useState<string | null>(null);
+  const [bandsUnavailable, setBandsUnavailable] = useState(false);
+  /** The score from the previous submit, so a resubmit can say which way it moved. */
+  const [previous, setPrevious] = useState<number | null>(null);
 
   useEffect(() => {
-    api.modelInfo().then(setInfo).catch(() => undefined);
+    // The failure used to be swallowed with `.catch(() => undefined)`, which is how the page
+    // ended up printing invented grade cut-offs of 80/50 when the real ones are 76/26 (D-039).
+    api
+      .modelInfo()
+      .then(setInfo)
+      .catch(() => setBandsUnavailable(true));
   }, []);
 
   function set<K extends keyof Lead>(key: K, value: Lead[K]) {
     setLead((current) => ({ ...current, [key]: value }));
   }
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  /** `event` is optional so the retry on the service-down screen can resubmit the form the
+   *  reader already filled in, rather than making them find the button again. */
+  async function submit(event?: React.FormEvent) {
+    event?.preventDefault();
     setBusy(true);
     setProblem(null);
     setField(undefined);
     setDown(null);
     try {
-      setResult(await api.score(lead));
+      const scored = await api.score(lead);
+      setPrevious(result?.score ?? null);
+      setResult(scored);
     } catch (error) {
       // Values are never cleared on failure — the page spec requires the form to survive.
       if (error instanceof ApiUnreachable) setDown(error.message);
@@ -94,8 +107,13 @@ export default function TryOneLeadPage() {
     }
   }
 
-  const aFrom = info?.grade_bands?.A?.min_score ?? 80;
-  const bFrom = info?.grade_bands?.B?.min_score ?? 50;
+  // No `?? 80` / `?? 50` here. A number the model card did not report is a fabricated
+  // measurement (CLAUDE.md rule 6), and the old fallbacks were wrong by 4 and 24 points
+  // against the real 76 and 26 - they also contradicted the grade the API returned with the
+  // score. When the cut-offs are unknown the meter is not drawn.
+  const aFrom = info?.grade_bands?.A?.min_score;
+  const bFrom = info?.grade_bands?.B?.min_score;
+  const haveBands = typeof aFrom === "number" && typeof bFrom === "number";
 
   return (
     <div className="mx-auto max-w-[640px]">
@@ -105,7 +123,15 @@ export default function TryOneLeadPage() {
         the score move — the cheapest way to see what it is reacting to.
       </p>
 
-      <form onSubmit={submit} noValidate>
+      {/* `noValidate` used to sit here, which switched off the browser's own `min={0}`
+          enforcement - so a typed -5 submitted and relied entirely on the server (D-039).
+          The page spec asks for both: client-side first, and the server's 422 message if it
+          still arrives. */}
+      <form onSubmit={submit}>
+        {/* A disabled fieldset disables every control inside it. With only the button
+            disabled, a field changed mid-flight produced a panel showing a score for values
+            no longer on screen. */}
+        <fieldset disabled={busy} className="contents">
         <Band>Where it came from</Band>
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
@@ -204,11 +230,12 @@ export default function TryOneLeadPage() {
           ) : null}
           {busy ? "Scoring…" : "Score this lead"}
         </button>
+        </fieldset>
       </form>
 
       {down && (
         <div className="mt-6">
-          <ServiceDown detail={down} />
+          <ServiceDown detail={down} onRetry={() => void submit()} />
         </div>
       )}
       {problem && (
@@ -216,14 +243,28 @@ export default function TryOneLeadPage() {
           <Problem>
             {problem}
             {field ? (
-              <span className="mt-1 block font-mono text-xs text-muted-fg">field: {field}</span>
+              <span className="mt-1 block text-xs text-muted-fg">
+                Check <span className="font-semibold">{labelFor(field)}</span>{" "}
+                <code className="font-mono">{field}</code>. Everything else you entered has
+                been kept.
+              </span>
             ) : null}
           </Problem>
         </div>
       )}
 
-      {result && !busy && (
-        <section className="animate-rise mt-8 rounded-card border border-border bg-card p-6 shadow-md">
+      {result && (
+        /* Kept mounted while a resubmit is in flight, dimmed rather than unmounted: the page
+           spec's job for this screen is "change one field, resubmit, and watch the score
+           move", and the panel used to vanish at exactly the moment there was something to
+           watch. `aria-live` announces the new score, which was never announced at all. */
+        <section
+          aria-live="polite"
+          aria-busy={busy}
+          className={`animate-rise mt-8 rounded-card border border-border bg-card p-6 shadow-md transition-opacity ${
+            busy ? "opacity-60" : ""
+          }`}
+        >
           <div className="flex items-baseline gap-3">
             <span className="tnum text-5xl leading-none font-semibold text-primary">
               {result.score}
@@ -233,32 +274,49 @@ export default function TryOneLeadPage() {
           </div>
           <p className="mt-2 text-sm text-muted-fg">
             about a {(result.probability * 100).toFixed(0)}% chance of converting
+            {previous !== null && previous !== result.score ? (
+              <span className="ml-2 font-semibold text-body">
+                {result.score > previous ? "up" : "down"}{" "}
+                {Math.abs(result.score - previous)} from {previous}
+              </span>
+            ) : null}
           </p>
 
           {/* Where this score sits between the cut-offs. A bare 62 does not tell a reader
-              whether 62 is good; the cut-offs come from the model card, never from here. */}
-          <div className="mt-5">
-            <div className="relative h-2.5 rounded-full bg-muted">
-              <div
-                className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width] duration-300"
-                style={{ width: `${Math.min(100, Math.max(0, result.score))}%` }}
-              />
-              {[bFrom, aFrom].map((cut) => (
+              whether 62 is good; the cut-offs come from the model card, never from here. The
+              scale used to read `C | B 26` and `B | A 76`, which is unreadable even to a
+              technical visitor - it says it in words now (D-039). */}
+          {haveBands ? (
+            <div className="mt-5">
+              <div className="relative h-2.5 rounded-full bg-muted">
                 <div
-                  key={cut}
-                  className="absolute -top-1 -bottom-1 w-0.5 bg-muted-fg/60"
-                  style={{ left: `${cut}%` }}
-                  aria-hidden="true"
+                  className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${Math.min(100, Math.max(0, result.score))}%` }}
                 />
-              ))}
+                {[
+                  ["b", bFrom],
+                  ["a", aFrom],
+                ].map(([key, cut]) => (
+                  <div
+                    key={key}
+                    className="absolute -top-1 -bottom-1 w-0.5 bg-muted-fg"
+                    style={{ left: `${cut}%` }}
+                    aria-hidden="true"
+                  />
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-muted-fg">
+                <span className="tnum font-semibold">{aFrom} and up</span> is grade A, call
+                first · <span className="tnum font-semibold">{bFrom}–{aFrom - 1}</span> is
+                grade B · <span className="tnum font-semibold">under {bFrom}</span> is grade C
+              </p>
             </div>
-            <div className="tnum mt-1 flex justify-between text-[11px] text-muted-fg">
-              <span>0</span>
-              <span>C | B {bFrom}</span>
-              <span>B | A {aFrom}</span>
-              <span>100</span>
-            </div>
-          </div>
+          ) : bandsUnavailable ? (
+            <p className="mt-5 text-xs text-muted-fg">
+              Grade cut-offs are unavailable right now, so the scale is not shown. The grade
+              beside the score came from the scoring service and is correct.
+            </p>
+          ) : null}
 
           <h2 className="mt-6 mb-2 font-mono text-xs tracking-[0.08em] uppercase text-muted-fg">
             Why
@@ -269,9 +327,10 @@ export default function TryOneLeadPage() {
             ))}
           </div>
 
-          <p className="mt-4 text-xs text-muted-fg">
-            Reasons are feature attributions, not causes. A high score is not advice about
-            what to change.
+          <p className="mt-4 max-w-[60ch] text-xs text-muted-fg">
+            These are the fields that pushed this particular score up or down the most. They
+            describe what the model reacted to, not what causes a sale — a high score is not
+            advice about what to change.
           </p>
           <p className="tnum mt-2 text-[11px] text-muted-fg">
             model {result.model_version}

@@ -852,6 +852,122 @@ already specified passes. And a Vitest case caught that I dropped baselines with
 metric while defaulting the *shipped* model's to zero - a fabricated number, which is exactly
 what the surrounding rule forbids.
 
+### D-039 - The audit pass: `/model-info` tells the truth, and the UI says what it means
+
+**Date** 2026-12-09 - **Status** accepted
+
+Four read-only audits ran in parallel over the pipeline, the API, the front end and the docs.
+The ML core came out sound - leakage clean on the fitted artifact rather than on a list in
+config, the test set opened once, byte-identical determinism across separate processes, SHAP
+signs pinned to the model's log-odds margin, every published metric recomputed from
+`model.joblib` and matched to 2.4e-07. What was wrong was everything around it.
+
+**The owner's complaint was the correct diagnosis.** His words: a non-technical person cannot
+use this, and "capture %" is unexplainable in the UI and in the working flow. Both were true
+and the cause was mechanical, not cosmetic: the model card has carried a plain-English
+sentence since Phase 4 - `headline.says`, "calling the top 20% of scored leads reaches 44.1%
+of all conversions" - and `/model-info` did not expose it. The pipeline wrote the sentence and
+the API threw it away, so the UI had nothing to show but four unexplained decimals.
+
+**One endpoint was upstream of four blockers.** `/model-info` did three things wrong:
+
+* **It zero-filled.** `float(shipped.get(key, 0.0))` meant a metric absent from the card
+  arrived in the browser as the number `0`. Every `typeof value === "number"` guard in the
+  front end was therefore unreachable, including the one `CaptureChart` documents in a comment
+  and the six tests written to defend it. An unmeasured metric would have rendered as a
+  published `0.000`. Metrics are now `float | None` and the type is optional *and* nullable on
+  the TypeScript side, so one guard covers both.
+* **It dropped the leakage row.** `baselines` was built from `one_rule` and
+  `logistic_regression` by name. The card has had all five rows all along, and the page spec
+  says "no hiding the leakage row" in as many words, so the single comparison this project
+  exists to make - +0.12 ROC-AUC from columns a rep fills in after contact - had never reached
+  a screen. Every measured approach is served now, labelled by key. It appears on the model
+  card's table, captioned, and is deliberately kept **out** of the headline bar chart, where
+  it would otherwise be drawn as the winner.
+* **It dropped `decile_lift`**, which is the cumulative gain curve the model card page has
+  required as its section 4 since the design system was written. The curve could not be built
+  because its data was not served. It is served, and drawn, with the 20% mark annotated.
+
+**Two bugs in the pipeline, both found by running rather than reading.**
+
+* **A failed quality gate corrupted what the API serves.** `write_model_card` ran
+  unconditionally while only `save_model_bundle` was gated, and `load_service` prefers the
+  card on disk over the one inside the bundle. So a failed run left a new card beside the
+  previous run's model, and the service then reported the unshipped model's version, grade
+  cut-offs and metrics while serving the old model's probabilities. Nothing read
+  `quality_gate.passed`. The card is now written to `models/` only on a pass, and to
+  `reports/model_card_rejected.json` on a failure, so the evidence survives where the serving
+  lane cannot see it. `test_a_failing_gate_leaves_no_card_where_the_api_reads_it` pins it.
+  Worth recording that three smoke tests were green only because of this bug: they read
+  `outcome["card_path"]` on a fixture whose model has always failed the gate.
+* **The test-set fingerprint could not detect a changed dataset.** It hashed
+  `sorted(index.to_list())` - the CSV's `RangeIndex`, i.e. row numbers. The audit zeroed every
+  `Total Time Spent on Website`, faked every `Lead Origin` and replaced every `Prospect ID`,
+  and the fingerprint stayed `e30abe9c3fe596c1` through all three, while CI treats an exact
+  match as proof that "the held-out rows did not move". It now hashes the rendered contents of
+  the held-out rows plus their labels: verified to change on all three mutations and on a
+  flipped label, and to stay stable under row shuffling and column reordering. The published
+  fingerprint moves from `e30abe9c3fe596c1` to `96bd2303a5905bf5` as a result - a changed
+  hash here means the check started working, not that the data changed.
+
+**One gate check added, and it is a documented requirement rather than a new policy.** Brier
+was held to an absolute ceiling of 0.18 and to nothing else, so a candidate at 0.175 passed
+while being far worse than logistic regression's 0.152 at the one thing Brier measures.
+docs/02 FR-10 has always asked for the comparison. `beats the linear baseline on Brier` now
+mirrors the ROC-AUC check against the same baseline. It passes on the real data (0.142 vs
+0.1521) and on the synthetic fixture (0.1522 vs 0.166), so it changed no verdict - the gate
+is six checks now, not five.
+
+**The README was telling two lies a reader would catch first.** It printed `"score": 92` under
+the words "a real response from a real run"; the model returns **87** for that exact payload,
+with the reasons in a different order. It also claimed a bare lead scores "4, grade C" when it
+scores **31, grade B**. And `make lock` was documented as raw `pip freeze`, which is precisely
+the bug D-031 exists about - following the README's own "tested path" reintroduces the
+`pywin32` line that breaks the Linux CI install. Node was never listed as a prerequisite,
+two sections above `npm install`.
+
+**CLAUDE.md had two false rules**, which matters more than a doc being stale because it is the
+file every session reads first: "Python 3.12. Dependencies managed with `uv`" (it is 3.11
+everywhere, with pip and venv per OQ-2) and "Scores come from calibrated probabilities" (the
+card has said `method: "none"` since D-020). Corrected in place, with the correction dated so
+the history is legible. No rule was changed - the git policy, the leakage rule and the commit
+format are untouched.
+
+**`deploy/cloudrun/DEPLOY.md` was Streamlit fiction and it is the next task's instructions.**
+It set `LEADSCORE_MODE=both`, a variable read nowhere in the repo and silently dropped by
+`Settings(extra="ignore")`; verified the deploy by curling `/_stcore/health`; told the reader
+to check that "three pages load"; and asserted there is no public `/docs` when `/docs` would
+be the only thing there. Rewritten against the single-process image, with
+`LEADSCORE_CORS_ORIGINS` - the one setting every deployment must change - documented in its
+place.
+
+**And the build contexts had not noticed `web/` exists.** Neither `.gcloudignore` nor
+`.dockerignore` excluded it, so `gcloud builds submit` would have uploaded 778 MB of
+reproducible Node output (`node_modules` 588 MB, `.next` 190 MB) on every deploy. Both files
+predate `web/` by eight days; D-038 did not revisit them.
+
+**The plain-language pass**, which is what the owner actually asked for. Sixteen terms on
+screen had no explanation anywhere: `capture @ top 20%`, ROC-AUC, PR-AUC, Brier, probability
+as a bare `0.761`, held-out, admissible, "API up", `C | B 26`, and thirteen `snake_case`
+column names on the page that asks a non-technical reader to prepare a file. The worst single
+instance: `.venv\Scripts\python -m uvicorn ...` was the body of the primary error screen on
+all three pages, so a reader whose first click found a cold service was shown a Python
+invocation. Now: the card's own headline sentence leads `/rank`; every metric carries its
+meaning in an adjacent line rather than a tooltip (which does not exist on touch); the
+`probability` column reads "chance of converting" as a percentage; business labels lead and
+identifiers follow, from one shared table in `web/lib/labels.ts`; the score scale reads "76
+and up is grade A, call first" instead of pipe-delimited boundaries; the sidebar says "Scoring
+service ready"; and the uvicorn command is behind `NODE_ENV === "development"`, with a **Try
+again** button in its place.
+
+**Honest residue.** `/try`'s invented 80/50 grade cut-offs are gone - they were wrong by 4 and
+24 points against the real 76/26 and contradicted the grade arriving from `/score` - and
+`Service.cutoffs` now raises rather than defaulting, matching what `load_service` already did
+four lines away. Three of the model card page's eight specified sections are still missing
+(reliability curve, score distribution, feature importance); feature importance additionally
+needs training-side work, because the card carries no importance block at all. Those are
+scoped, not done.
+
 ### Next decision
 ---
 

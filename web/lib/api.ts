@@ -1,8 +1,8 @@
 /**
  * The typed client for the Python scoring API (task T-606).
  *
- * The pipeline is the product and this app is one of its clients, exactly as the Streamlit
- * dashboard is. That means two rules hold here:
+ * The pipeline is the product and this app is one of its clients. That means two rules
+ * hold here:
  *
  *   1. **Nothing is recomputed.** Grade cut-offs, metrics, the feature list and the model
  *      version all come from `/model-info`, which reads the model card. A constant typed
@@ -12,6 +12,9 @@
  *      contract both sides are written against, and `tests/test_docs.py` checks the Python
  *      half against the documentation.
  */
+
+/** A request that has not answered by now is treated as unreachable rather than pending. */
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
@@ -64,21 +67,55 @@ export interface Health {
   uptime_seconds: number;
 }
 
+/**
+ * **Every metric is nullable, and that is the whole point.** The API sends `null` for a
+ * metric the model card does not carry, never `0.0` - before D-039 it zero-filled, which
+ * made every `typeof value === "number"` check in this app unreachable and turned an
+ * unmeasured metric into a published `0.000`. Optional **and** nullable, so that
+ * `typeof value === "number"` is the one correct guard for both an absent key and an
+ * explicit null: the type is what stops the fabricated zero coming back.
+ */
 export interface Metrics {
-  roc_auc: number;
-  pr_auc: number;
-  brier: number;
-  capture_at_20: number;
+  roc_auc?: number | null;
+  pr_auc?: number | null;
+  brier?: number | null;
+  capture_at_20?: number | null;
+}
+
+/** The card's own plain-English summary, written by the training run. Rendering this rather
+ *  than composing a sentence here is what keeps the claim attributable to a logged run. */
+export interface Headline {
+  metric: string;
+  value: number;
+  says: string;
+}
+
+/** One decile of the cumulative gain curve. `cumulative_capture` at decile 2 is the
+ *  headline Capture@20% by construction. */
+export interface GainPoint {
+  decile: number;
+  leads: number;
+  conversions: number;
+  conversion_rate: number;
+  lift: number;
+  cumulative_capture: number;
 }
 
 export interface ModelInfo {
   model_version: string;
   trained_at: string;
   algorithm: string;
+  /** The calibration method actually applied. "none" is the measured outcome here (D-020). */
+  calibration: string;
+  headline: Headline | null;
   features: string[];
   excluded_as_leakage: string[];
   metrics: Metrics;
-  baselines: Record<string, Partial<Metrics>>;
+  /** Every measured approach except the shipped model, including `lightgbm_leakage` - which
+   *  the model card page must show, labelled, because it is the comparison the project
+   *  exists to make. */
+  baselines: Record<string, Metrics>;
+  gain_curve: GainPoint[];
   grade_bands: Record<"A" | "B" | "C", { min_score: number }>;
   limits: string[];
 }
@@ -113,6 +150,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
       cache: "no-store",
+      // Without this a hung service leaves the caller's loading state true forever: the
+      // skeleton pulses, nothing arrives, and there is no message and no way out.
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (cause) {
     // A network-level failure: the server is down, the port is wrong, or CORS refused the
@@ -135,7 +175,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(response.status, detail, field);
   }
 
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch (cause) {
+    // A 200 whose body is not JSON - a proxy or tunnel serving HTML, typically. Without
+    // this the raw SyntaxError reaches the screen.
+    throw new ApiUnreachable(url, cause);
+  }
 }
 
 export const api = {
@@ -150,14 +196,6 @@ export const api = {
     }),
 };
 
-/** Grade for a score, using the cut-offs the model card reported. Never hardcoded: a
- *  retrain moves these, and the UI must move with it rather than be edited. */
-export function gradeFor(
-  score: number,
-  bands: ModelInfo["grade_bands"] | undefined,
-): "A" | "B" | "C" {
-  const a = bands?.A?.min_score ?? 80;
-  const b = bands?.B?.min_score ?? 50;
-  if (score >= a) return "A";
-  return score >= b ? "B" : "C";
-}
+/* `gradeFor()` used to live here with `?? 80` / `?? 50` fallbacks. It was exported, imported
+   nowhere, and wrong: the real cut-offs are 76 and 26. A grade always arrives with the score
+   from `/score`, so nothing needs to derive one - D-039 deleted it rather than fix it. */

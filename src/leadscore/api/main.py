@@ -42,6 +42,9 @@ LOGGER = logging.getLogger(__name__)
 #: Model column -> API field, for turning an explanation back into the caller's vocabulary.
 COLUMN_TO_FIELD: dict[str, str] = {column: field for field, column in sc.FIELD_TO_COLUMN.items()}
 
+#: The four metrics docs/02 requires in the results table, in its column order.
+METRIC_KEYS: tuple[str, ...] = ("roc_auc", "pr_auc", "brier", "capture_at_20")
+
 
 @dataclass
 class Service:
@@ -59,9 +62,21 @@ class Service:
 
     @property
     def cutoffs(self) -> tuple[int, int]:
-        """(A from, B from) as the card recorded them. Never hardcoded here."""
+        """(A from, B from) as the card recorded them. Never hardcoded, never defaulted.
+
+        This used to fall back to 80/50, which `load_service` refuses to do four lines below
+        for a missing card ("serving without it would mean inventing them") — and the real
+        cut-offs on this snapshot are 76/26, so the fallback was silently wrong by 4 and 24
+        points rather than absent (D-039). A card that has been written without grades is
+        malformed; say so instead of grading leads against invented boundaries.
+        """
         grades = self.card.get("grades", {})
-        return int(grades.get("A_from_score", 80)), int(grades.get("B_from_score", 50))
+        if "A_from_score" not in grades or "B_from_score" not in grades:
+            raise RuntimeError(
+                "the model card has no grade cut-offs. They are fitted on out-of-fold scores "
+                "during training and cannot be guessed here; retrain to write a complete card."
+            )
+        return int(grades["A_from_score"]), int(grades["B_from_score"])
 
     def grade(self, score: int) -> str:
         a_from, b_from = self.cutoffs
@@ -236,15 +251,32 @@ async def health(request: Request) -> sc.HealthResponse:
 
 @app.get("/model-info", response_model=sc.ModelInfoResponse, tags=["service"])
 async def model_info(request: Request) -> sc.ModelInfoResponse:
-    """The model card, served as-is. Nothing here is recomputed per request."""
+    """The model card, served as-is. Nothing here is recomputed per request.
+
+    **Every row the card measured is served, including the leakage row.** That row is the
+    project's whole point — it shows how much accuracy the post-contact columns fake — and
+    docs/08's model-card spec says in as many words "no hiding the leakage row". It used to
+    be dropped here, so the one comparison the project exists to make never reached a screen
+    (D-039). Clients are expected to label it; the key name says what it is.
+
+    **A metric the card does not carry is served as `None`, never `0.0`.** See
+    `ModelInfoResponse` for why that distinction is load-bearing.
+    """
     service = _service(request)
     card = service.card
-    metrics = {row["name"]: row for row in card.get("test_metrics", [])}
-    shipped = metrics.get("lightgbm_shipped", {})
-    one_rule = metrics.get("one_rule", {})
-    logistic = metrics.get("logistic_regression", {})
-    grades = card.get("grades", {})
+    rows = {row["name"]: row for row in card.get("test_metrics", [])}
+    shipped = rows.get("lightgbm_shipped", {})
     calibration = str(card.get("calibration", {}).get("method", "none"))
+    a_from, b_from = service.cutoffs
+
+    def measured(row: dict[str, Any]) -> dict[str, float | None]:
+        """The four metrics, with absent ones absent rather than zero."""
+        return {
+            key: (float(row[key]) if row.get(key) is not None else None)
+            for key in METRIC_KEYS
+        }
+
+    headline = card.get("headline") or {}
 
     return sc.ModelInfoResponse(
         model_version=service.version,
@@ -253,29 +285,34 @@ async def model_info(request: Request) -> sc.ModelInfoResponse:
             "LightGBM, Optuna-tuned"
             + ("" if calibration == "none" else f" + CalibratedClassifierCV({calibration})")
         ),
+        calibration=calibration,
+        headline=(
+            sc.Headline(
+                metric=str(headline["metric"]),
+                value=float(headline["value"]),
+                says=str(headline["says"]),
+            )
+            if {"metric", "value", "says"} <= headline.keys()
+            else None
+        ),
         features=[COLUMN_TO_FIELD.get(c, c) for c in card.get("features", {}).get(
             "admissible_source_columns", []
         )],
         excluded_as_leakage=card.get("features", {})
         .get("excluded", {})
         .get("banned_for_leakage", []),
-        metrics={
-            key: float(shipped.get(key, 0.0))
-            for key in ("roc_auc", "pr_auc", "brier", "capture_at_20")
-        },
+        metrics=measured(shipped),
+        # Every measured approach except the shipped model, in the card's own order so the
+        # table reads random -> one rule -> linear -> leakage as docs/02 lays it out.
         baselines={
-            "one_rule": {
-                "roc_auc": float(one_rule.get("roc_auc", 0.0)),
-                "capture_at_20": float(one_rule.get("capture_at_20", 0.0)),
-            },
-            "logistic_regression": {
-                "roc_auc": float(logistic.get("roc_auc", 0.0)),
-                "capture_at_20": float(logistic.get("capture_at_20", 0.0)),
-            },
+            name: measured(row)
+            for name, row in rows.items()
+            if name != "lightgbm_shipped"
         },
+        gain_curve=[sc.GainPoint(**point) for point in card.get("decile_lift", [])],
         grade_bands={
-            "A": sc.GradeBand(min_score=int(grades.get("A_from_score", 80))),
-            "B": sc.GradeBand(min_score=int(grades.get("B_from_score", 50))),
+            "A": sc.GradeBand(min_score=a_from),
+            "B": sc.GradeBand(min_score=b_from),
             "C": sc.GradeBand(min_score=0),
         },
         limits=list(card.get("limitations", [])),
