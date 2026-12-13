@@ -4,6 +4,12 @@
 
 Scores a sales lead 0–100 the moment it arrives, and says why in three plain-English reasons, so a sales team calls the most likely converters first.
 
+**One constraint shaped every decision here: zero cost.** No paid API, no hosted LLM, no
+managed service, no pre-trained weights, no vendor key of any kind. The model is a LightGBM
+classifier trained from scratch on a laptop CPU, the explanations are SHAP read off that same
+model, and every number below came out of a run anyone can reproduce with the quickstart. Where
+the constraint cost something — the hosted demo — this README says so rather than hiding it.
+
 **Status: complete, 2026-12-13.** Data contract, leakage audit, training, calibration, evaluation, explanations, the scoring API, a Next.js front end, the Docker image and CI. `ruff` clean, **264 Python tests + 58 front-end tests passing**. Every push builds the image, starts the container, scores a lead through it and checks the front end; every push to `main` also retrains on the real dataset and runs the quality gate — the badge above is that pipeline.
 
 **It runs locally, and that is the deliverable.** There is no public demo URL: a hosted demo needs a billing account, and this project is deliberately free of paid services end to end (D-041). The quickstart below brings the whole thing up in five minutes, and the model card page serves every number from a real training run. Progress by task: [docs/11](docs/11_DEVELOPMENT_ROADMAP.md).
