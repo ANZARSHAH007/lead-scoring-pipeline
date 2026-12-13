@@ -26,7 +26,7 @@ dependencies = [
   # Transitive, pinned on purpose: MLflow 3.18 declares a `lazy="noload"` relationship
   # that SQLAlchemy 2.1 deprecates, which turns into a test failure under our strict
   # warning filter. Nothing in the dependency set needs 2.1. Revisit when MLflow does.
-  "sqlalchemy>=2.0,<2.1",
+  "sqlalchemy>=2.0,<2.2",
   "shap>=0.46",
   "joblib>=1.4",
   "matplotlib>=3.9",
