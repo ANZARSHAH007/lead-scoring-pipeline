@@ -408,6 +408,126 @@ def reliability_curve(
     return rows
 
 
+def score_distribution(
+    y_true: pd.Series | np.ndarray, scores: np.ndarray, bins: int = 20
+) -> list[dict[str, float]]:
+    """How the 0-100 scores are spread, split by what actually happened (D-039).
+
+    The model card's page spec asks for two overlaid histograms, and the question they answer
+    is the one a sceptic asks after seeing a single AUC: *does this model actually separate
+    the two groups, or is it crowding everyone into the middle?* An AUC of 0.86 is consistent
+    with both, and only the distribution tells them apart.
+
+    Computed from the scores `evaluate_on_test` already produced, so it adds **no new read of
+    the held-out rows** - it is the same single pass, reported differently.
+
+    Counts, not densities: the groups are different sizes (712 converters against 1,136
+    non-converters here) and normalising hides that. The share within each group is given as
+    well, so a reader can compare shapes without doing the arithmetic.
+    """
+    truth = np.asarray(y_true, dtype=float)
+    points = to_score(np.asarray(scores, dtype=float))
+    edges = np.linspace(0, 100, bins + 1).round().astype(int)
+    converted_total = int((truth == 1).sum())
+    lost_total = int((truth == 0).sum())
+
+    rows: list[dict[str, float]] = []
+    for low, high in itertools.pairwise(edges):
+        in_bin = (points >= low) & (points < high if high < 100 else points <= high)
+        converted = int(((truth == 1) & in_bin).sum())
+        lost = int(((truth == 0) & in_bin).sum())
+        rows.append(
+            {
+                "score_low": int(low),
+                "score_high": int(high),
+                "converted": converted,
+                "lost": lost,
+                # Share of that outcome's own group, so two unequal groups are comparable.
+                "converted_share": round(converted / converted_total, 6) if converted_total else 0.0,
+                "lost_share": round(lost / lost_total, 6) if lost_total else 0.0,
+            }
+        )
+    return rows
+
+
+def feature_importance(
+    explainer_model: BaseEstimator,
+    x_train: pd.DataFrame,
+    settings: cfg.Settings,
+    sample_rows: int = 2000,
+) -> list[dict[str, object]]:
+    """Mean absolute SHAP value per source column, as shares of the total (D-039).
+
+    Three deliberate choices, because the obvious implementation of each is wrong here:
+
+    1. **SHAP, not LightGBM's `feature_importances_`.** The booster's default importance is
+       split count, which is biased towards high-cardinality columns, and its `gain` variant
+       measures training gain rather than effect on the output. More importantly, the API
+       explains individual leads with SHAP: a global ranking from a different method would
+       contradict the per-lead reasons a reader sees on the same screen, and there is no
+       honest way to show both.
+    2. **Grouped back onto source columns, with `abs` applied before the sum.** One-hot
+       expands `Lead Source` into many features, so a per-feature ranking would scatter one
+       business column across the list and rank none of them highly. `group_by_source` sums
+       signed values, which is right for explaining one lead - "this column moved the score
+       by X" - and wrong for importance, where a column with one level pushing up and another
+       pushing down is influential, not neutral. So magnitudes are summed, not signed values.
+    3. **Computed on the TRAINING rows, never the held-out ones.** Adding a second read of
+       the test set for a presentational figure is exactly the discipline this project is
+       about, and global importance is a property of the fitted model rather than a claim
+       about generalisation. The card says which rows were used so nobody has to guess.
+
+    Sampled deterministically with the config seed when the training split is larger than
+    `sample_rows`: SHAP over a full 7,392-row split costs real time for a figure whose
+    ordering is stable long before that.
+    """
+    import shap
+
+    from leadscore import explain as ex
+    from leadscore import features as ft
+
+    pipeline = ex._tree_pipeline(explainer_model)
+    preprocessor = pipeline.named_steps["prep"]
+    tree = pipeline.named_steps["model"]
+    names = ft.feature_names(preprocessor)
+
+    frame = (
+        x_train.sample(n=sample_rows, random_state=settings.random_seed)
+        if len(x_train) > sample_rows
+        else x_train
+    )
+    transformed = preprocessor.transform(frame)
+
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="LightGBM binary classifier with TreeExplainer"
+        )
+        values = np.asarray(shap.TreeExplainer(tree).shap_values(transformed))
+
+    # Same shape handling as `explain.Explainer`: current SHAP returns (rows, features) for
+    # LightGBM binary classification, older versions (classes, rows, features).
+    if values.ndim == 3:
+        values = values[-1]
+
+    magnitude = np.abs(values).mean(axis=0)
+    grouped: dict[str, float] = {}
+    for name, value in zip(names, magnitude, strict=True):
+        column = ft.source_column(name)
+        grouped[column] = grouped.get(column, 0.0) + float(value)
+
+    total = sum(grouped.values())
+    ranked = sorted(grouped.items(), key=lambda pair: pair[1], reverse=True)
+    return [
+        {
+            "column": column,
+            "mean_abs_shap": round(value, 6),
+            "share": round(value / total, 6) if total else 0.0,
+            "rank": index + 1,
+        }
+        for index, (column, value) in enumerate(ranked)
+    ]
+
+
 # ---------------------------------------------------------------------------
 # T-402 — the grade cut-offs
 # ---------------------------------------------------------------------------
@@ -626,6 +746,9 @@ def build_model_card(
     split_sizes: dict[str, int],
     test_fingerprint: str,
     feature_names: list[str],
+    reliability: list[dict[str, float]] | None = None,
+    distribution: list[dict[str, float]] | None = None,
+    importance: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     """Everything a reader — or `/model-info` — needs to judge this model."""
     shipping = next((m for m in metrics if m.name == "lightgbm_shipped"), None)
@@ -663,6 +786,23 @@ def build_model_card(
         },
         "selection": selection,
         "calibration": calibration.as_dict(),
+        # The three blocks the model card page has specified since the design system was
+        # written and could not render, because nothing published their data (D-039).
+        # `reliability` and `score_distribution` come from the same single read of the
+        # held-out rows that produced `test_metrics`; `feature_importance` is computed on the
+        # TRAINING rows on purpose - see `feature_importance` for why.
+        "reliability": list(reliability or []),
+        "score_distribution": list(distribution or []),
+        "feature_importance": {
+            "method": "mean absolute SHAP value per source column, as a share of the total",
+            "fitted_on": "training rows",
+            "why_not_gain": (
+                "LightGBM's own importance is split count by default and training gain at "
+                "best; the API explains single leads with SHAP, so a global ranking from "
+                "another method would contradict the per-lead reasons on the same screen"
+            ),
+            "columns": list(importance or []),
+        },
         "grades": cutoffs.as_dict(),
         "test_metrics": [m.as_dict() for m in metrics],
         "decile_lift": [

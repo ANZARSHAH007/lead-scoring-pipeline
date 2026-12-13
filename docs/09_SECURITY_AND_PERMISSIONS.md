@@ -65,14 +65,24 @@ Every request is untrusted input, even on a demo with no attacker in mind.
 
 | Control | Setting | Reason |
 | --- | --- | --- |
-| CORS | explicit origin list; the dashboard's origin only. No `*` in production | a wildcard on a write endpoint is a free abuse channel |
+| CORS | explicit origin list in `LEADSCORE_CORS_ORIGINS`; the front end's origin only, never `*` | a wildcard on a write endpoint is a free abuse channel, and `*` cannot carry credentials anyway |
 | Rate limiting | per-IP cap on `/score/batch` and `/feedback` if the public demo is abused | a 1,000-lead batch is cheap to send and not cheap to serve |
 | Error responses | JSON `detail` + `code`; stack traces server-side only | a traceback tells an attacker the stack and the paths |
 | Container | non-root user, no build tools in the final image, pinned base image digest | smaller blast radius, reproducible builds |
-| Dependencies | pinned with a lockfile; Dependabot or `pip-audit` in CI | a transitive CVE is the most likely real vulnerability here |
+| Dependencies | pinned with `requirements.lock`; **Dependabot configured** in `.github/dependabot.yml` — pip weekly, npm weekly, workflow actions monthly | a transitive CVE is the most likely real vulnerability here. This row promised "Dependabot or `pip-audit`" from 2026-11-13 to 2026-12-14 while neither existed; the config now exists, `pip-audit` does not |
 | Health endpoint | no model internals, no paths, no versions of libraries | liveness only |
-| Model file | read-only in the running container | nothing at runtime may replace the model |
+| Model file | baked into the image at build time, owned by the non-root runtime user. **Not read-only** — see below | nothing at runtime *does* replace the model; nothing yet *stops* it |
 | Logging | no secrets, no full payloads at `INFO`, one line per request | logs leak more often than databases |
+
+**One row above was aspirational and is now accurate.** `models/` is copied into the image
+with `--chown=leadscore:leadscore`, so the file is owned — and therefore writable — by the
+process that serves it. No endpoint writes to it, no code path reopens it for writing, and the
+model is loaded once in the lifespan hook; the exposure is theoretical. But "read-only in the
+running container" was a statement about enforcement, and nothing enforced it. Two ways to make
+it true at deploy time, neither of which can be tested on a machine without Docker (OQ-3):
+`read_only: true` on the service in `docker-compose.yml` with a `tmpfs` for `/app/data`, or
+Cloud Run's read-only root filesystem with the prediction log on a mount. Both belong to the
+deploy, which D-041 dropped; recorded here rather than left as a claim.
 
 ## Model-specific risks
 

@@ -130,6 +130,39 @@ def test_an_unseen_category_still_scores_and_explains(explainer, split) -> None:
     assert len(explainer.reasons(row)) == 3
 
 
+def test_a_batch_explains_each_lead_exactly_as_a_single_call_would(explainer, split) -> None:
+    """The guarantee the API's batch path rests on (NFR-2, fixed 2026-12-14).
+
+    `/score/batch` used to call `reasons()` once per row, which cost 32.5 s for 1,000 leads
+    against a 10 s target. It now makes one SHAP call for the whole frame. That is only a safe
+    change if a row's attribution does not depend on the rows beside it - true of
+    TreeExplainer, and asserted here rather than trusted, because if it ever stopped being
+    true the symptom would be wrong reasons on a batch and right ones on a single score, which
+    is close to undebuggable from a bug report.
+
+    Exact equality, not approximate: this is the same arithmetic on the same bytes.
+    """
+    frame = split.x_test.head(12)
+
+    batched = explainer.contributions_frame(frame)
+    one_at_a_time = [explainer.contributions(frame.iloc[[index]]) for index in range(len(frame))]
+
+    assert len(batched) == len(frame)
+    assert batched == one_at_a_time
+
+    # and the reasons built from them, which is what a caller actually receives
+    batched_reasons = explainer.reasons_frame(frame)
+    single_reasons = [explainer.reasons(frame.iloc[[index]]) for index in range(len(frame))]
+    assert batched_reasons == single_reasons
+
+
+def test_an_empty_frame_explains_to_an_empty_list(explainer, split) -> None:
+    """A zero-row frame must not reach SHAP. Guarded because the batch path is on the request
+    path, where a `ValueError` from an empty matrix would be a 500 on a valid-looking call."""
+    assert explainer.contributions_frame(split.x_test.head(0)) == []
+    assert explainer.reasons_frame(split.x_test.head(0)) == []
+
+
 def test_explain_frame_returns_reasons_for_every_row(fitted, split) -> None:
     batch = ex.explain_frame(fitted, split.x_test.head(5))
     assert len(batch) == 5

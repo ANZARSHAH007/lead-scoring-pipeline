@@ -101,6 +101,56 @@ export interface GainPoint {
   cumulative_capture: number;
 }
 
+/**
+ * One bin of the reliability curve: what the model promised against what happened.
+ *
+ * `mean_predicted` and `observed_rate` are `null` for a bin no lead landed in. They are not
+ * zero: a bin with no leads has no observed rate, and plotting one as 0 would draw a model
+ * that promised something and delivered nothing.
+ */
+export interface ReliabilityPoint {
+  bin_low: number;
+  bin_high: number;
+  leads: number;
+  mean_predicted?: number | null;
+  observed_rate?: number | null;
+}
+
+/** One bar of the score histogram, split by what actually happened to those leads. */
+export interface ScoreBand {
+  score_low: number;
+  score_high: number;
+  converted: number;
+  lost: number;
+  /** This band's share of all the leads that converted, 0-1. */
+  converted_share: number;
+  /** This band's share of all the leads that did not, 0-1. */
+  lost_share: number;
+}
+
+/** One source column's share of the model's total attribution. */
+export interface ImportantColumn {
+  column: string;
+  /** The business label, sent by the API so no client has to own a mapping. */
+  label: string;
+  mean_abs_shap: number;
+  share: number;
+  rank: number;
+}
+
+/**
+ * Global importance, with how it was produced attached to it.
+ *
+ * `method` travels with the numbers on purpose: "feature importance" names at least four
+ * different quantities, and a bar chart that does not say which one it is showing is not
+ * evidence of anything. The chart renders the string rather than asserting a method here.
+ */
+export interface FeatureImportance {
+  method: string;
+  fitted_on: string;
+  columns: ImportantColumn[];
+}
+
 export interface ModelInfo {
   model_version: string;
   trained_at: string;
@@ -116,6 +166,13 @@ export interface ModelInfo {
    *  exists to make. */
   baselines: Record<string, Metrics>;
   gain_curve: GainPoint[];
+  /** The card's reliability table: ten bins of promised percentage against observed rate.
+   *  Empty for a card written before D-039 added it, so every consumer must tolerate []. */
+  reliability: ReliabilityPoint[];
+  /** The score histogram split by outcome, as the training run measured it on the test set. */
+  score_distribution: ScoreBand[];
+  /** Mean absolute SHAP per source column. `null` when the card carries no importance block. */
+  feature_importance: FeatureImportance | null;
   grade_bands: Record<"A" | "B" | "C", { min_score: number }>;
   limits: string[];
 }

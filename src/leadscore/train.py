@@ -511,6 +511,21 @@ def ship(
         settings=settings,
     )
 
+    # The score histogram split by outcome, from the scores already in hand - no second
+    # read of the held-out rows (D-039).
+    distribution = ev.score_distribution(split.y_test, shipping_scores)
+
+    # Global feature importance, computed on the TRAINING rows with the SHAP twin. Doing it
+    # on the held-out rows would mean reading them again for a figure, which is the one thing
+    # this pipeline does not do.
+    LOGGER.info("computing SHAP feature importance on the training split")
+    importance = ev.feature_importance(explainer_model, split.x_train, settings)
+    LOGGER.info(
+        "most influential column: %s (%.1f%% of total attribution)",
+        importance[0]["column"],
+        100 * float(importance[0]["share"]),
+    )
+
     # 5. T-406 - error analysis, from the same single read
     analysis = ev.error_analysis(split, shipping_scores, cutoffs)
     patterns = ev.error_patterns(analysis)
@@ -537,6 +552,9 @@ def ship(
         split_sizes=split.sizes,
         test_fingerprint=test_fingerprint,
         feature_names=feature_names,
+        reliability=reliability,
+        distribution=distribution,
+        importance=importance,
     )
     report_path = ev.write_evaluation_report(
         metrics=metrics,

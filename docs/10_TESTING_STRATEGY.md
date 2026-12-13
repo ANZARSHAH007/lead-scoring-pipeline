@@ -15,8 +15,9 @@ The thing that separates this repo from a notebook is that **CI can fail it**. T
 | Unit — features | `pytest` | every push | no (small fixture) | blocking |
 | Contract — API | `pytest` + `TestClient` | every push | no (fixture model) | blocking |
 | Model quality gate | `pytest` | main branch, after a retrain | **yes** | blocking |
-| Docker smoke | `docker build` + `/health` | every push | no | blocking |
-| Reproducibility | `make train` twice on the fixture | main branch | fixture only | blocking |
+| Docker smoke | `docker build`, run the image, poll `/health`, **score a lead through it**, and poll again with `PORT` injected | every push | no | blocking |
+| Front end | `eslint`, `tsc --noEmit`, `vitest` (58 tests), `next build` | every push | no | blocking |
+| Reproducibility | `run_selection` twice on the fixture, same seed → **identical** metrics | every push, in `pytest` | fixture only | blocking |
 | Manual acceptance | a human | before delivery | yes | blocking |
 
 **Fixtures, not the real CSV, for everything but the quality gate.** A ~200-row fixture with the same columns and a deliberately learnable signal, plus a tiny fixture model, keeps the suite under a minute and lets CI run without a Kaggle token on pull requests.
@@ -98,16 +99,43 @@ Floors are set after the first real run and recorded in config. The rule in `CLA
 
 ## Reproducibility test
 
-`make train` on the fixture, twice, same seed → identical metrics to 6 decimal places. This catches the whole class of bug where an unseeded split or a dict-ordering dependency makes results drift between runs, which would make every published number unverifiable.
+`test_two_runs_on_the_same_fixture_produce_identical_metrics` in `tests/test_smoke.py`: run
+the whole selection stage twice with the same seed and assert every approach's `mean_auc` and
+`std_auc` are **exactly** equal, plus an identical held-out index — otherwise the metrics would
+be comparing two different test sets and agreeing by luck.
+
+Equality is exact rather than rounded to six decimal places. Same computation, same bytes,
+same seed: anything but an identical float is a bug, and rounding would hide its first
+symptom.
+
+The assertion is sensitive, which was checked rather than assumed: changing the seed from 42
+to 7 moves three of the four approaches' `mean_auc` (the fourth is the random baseline, which
+is 0.5 by construction).
+
+**This layer was specified from 2026-11-13 and did not exist until 2026-12-14.** What existed
+was `test_the_same_seed_reproduces_the_same_split`, which checks the split and says nothing
+about the models fitted on it — an unseeded estimator or a dict-ordering dependency would pass
+it and still make every published number unverifiable.
 
 ## CI pipeline
 
-On every push:
+On every push, in two parallel jobs:
 
-1. checkout, set up Python 3.11, install from the lockfile
-2. `ruff check`
-3. `pytest` (everything except the quality gate), coverage printed
-4. `docker build`, then run the image and poll `/health`
+**`check`** — the Python half:
+
+1. checkout, set up Python 3.11, **check the lockfile is portable**, install from it
+2. `scripts/doctor.py`, then `ruff check`
+3. `pytest` (everything except the quality gate)
+4. train a throwaway fixture model so the image has one
+5. `docker build`, then: import every third-party package inside the image, run it and poll
+   `/health`, **poll again with `PORT=8080` injected** (the Cloud Run contract), score a lead
+   through it, and report the image size against the 1.5 GB target
+
+**`web`** — the front end:
+
+6. `npm ci` from `web/package-lock.json`, `npm run lint`, `npx tsc --noEmit`, `npm test`,
+   `npm run build`. Added 2026-12-14; before that the front end was checked on the author's
+   machine only, so a type error or a broken build could reach `main` unnoticed
 
 On `main` only:
 
@@ -133,4 +161,4 @@ A red build blocks the merge. CI does not auto-deploy a model that failed the ga
 
 ## What is not tested, and why
 
-No load testing (a demo on a free tier; the batch cap is the control), no browser automation of Streamlit (its own DOM is not a contract worth testing at this scale; the manual checks cover it), no fairness audit (stated as a limit on the model card rather than claimed), no security pen-test (no auth surface, no user data). Each of these is a deliberate omission, not an oversight — and each is written on the model card or in doc 09 where a reader would look for it.
+No load testing (a demo on a free tier; the batch cap is the control), no browser automation of the front end (the charts' *data rules* are unit-tested in `web/components/CaptureChart.test.ts`, which is where the claims about honesty live; the DOM itself is not a contract worth testing at this scale, and the manual checks cover it), no fairness audit (stated as a limit on the model card rather than claimed), no security pen-test (no auth surface, no user data). Each of these is a deliberate omission, not an oversight — and each is written on the model card or in doc 09 where a reader would look for it.

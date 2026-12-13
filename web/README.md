@@ -1,15 +1,17 @@
 # `web/` — the browser front end (task T-606)
 
 A Next.js client for the scoring API. **It is a client, not the product.** The pipeline in
-`src/leadscore/` is the product; this app and the Streamlit dashboard in `dashboard/` are two
-different windows onto the same API, which is why a change to the model needs no change here.
+`src/leadscore/` is the product and this app is one window onto its HTTP API, which is why a
+change to the model needs no change here.
 
-## Why this exists alongside `dashboard/`
+## Why this exists
 
-Recorded as OQ-14 in `docs/13`. The short version: a Streamlit app looks like a Streamlit app,
-and the owner wanted the production shape — a real front end against a real HTTP API, with
-routes, a build step and a deployable artifact. Nothing in `src/` changed to make it possible,
-because the API was already the boundary.
+Recorded as OQ-14 in `docs/13`, decided as D-038. A Streamlit dashboard filled this role
+until 2026-11-27 and `dashboard/` was deleted with it; a Streamlit app looks like a Streamlit
+app, and the owner wanted the production shape — a real front end against a real HTTP API,
+with routes, a build step and a deployable artifact. Nothing in `src/` changed to make it
+possible, because the API was already the boundary. Sentences in this file described
+`dashboard/` in the present tense until 2026-12-09, nine days after it stopped existing.
 
 ## Running it
 
@@ -26,10 +28,10 @@ npm run dev        # http://localhost:3000
 
 `NEXT_PUBLIC_API_BASE_URL` points it elsewhere; it defaults to `http://localhost:8000`.
 
-**CORS matters here and did not before.** The Streamlit dashboard calls the API from the
-server side, where the same-origin policy does not apply. A browser does not, so the API now
-allows named origins via `LEADSCORE_CORS_ORIGINS` — never `*`, which cannot carry credentials
-and announces the API as open to everything (docs/09).
+**CORS matters here and did not before.** Streamlit called the API from the server side,
+where the same-origin policy does not apply. A browser does not, so the API allows named
+origins via `LEADSCORE_CORS_ORIGINS` — never `*`, which cannot carry credentials and
+announces the API as open to everything (docs/09).
 
 ## Layout
 
@@ -69,5 +71,6 @@ states and explicit "do not" lists. Three worth repeating because they are easy 
 ```powershell
 npx tsc --noEmit    # types
 npx eslint .        # lint
+npm run test        # 58 tests: the charts' and the CSV parser's data rules
 npm run build       # the real check: a production build of all four routes
 ```

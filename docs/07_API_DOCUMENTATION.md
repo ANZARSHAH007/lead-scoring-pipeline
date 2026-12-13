@@ -46,29 +46,47 @@ Cheap, no model inference. Used by Docker, CI smoke tests and the host's health 
 }
 ```
 
-`503` with `"model_loaded": false` if the app is up but the model is unusable. The app refuses to start at all if `models/model.joblib` is missing — serving a fake score would be worse than being down.
+`/health` answers `200` whenever the process is up. It does **not** return `503`: the app refuses to start at all if `models/model.joblib` is missing — a service that cannot score is better down than serving a fake score — so "up but modelless" is a state the lifespan hook makes unreachable. The handler keeps one last-resort branch for it (`status: "degraded"`, `model_loaded: false`, still `200`), marked `pragma: no cover` because nothing can reach it. This paragraph described a `503` that no code path returns until 2026-12-09.
 
 ---
 
 ### GET `/model-info`
 
-Everything the dashboard's model card page needs, read from `model_card.json`. Nothing is recomputed per request.
+Everything the app's model card page needs, read from `model_card.json`. Nothing is recomputed per request.
 
 ```json
 {
-  "model_version": "20261118-6ae06cc8",
-  "trained_at": "2026-11-18T15:32:10+00:00",
+  "model_version": "20261209-6ae06cc8",
+  "trained_at": "2026-12-09T12:42:36+00:00",
   "algorithm": "LightGBM, Optuna-tuned",
+  "calibration": "none",
+  "headline": {"metric": "capture_at_20", "value": 0.441, "says": "calling the top 20% of scored leads reaches 44.1% of all conversions"},
   "features": ["total_visits", "total_time_spent_on_website", "..."],
   "excluded_as_leakage": ["Tags", "Lead Quality", "Asymmetrique Activity Index", "..."],
   "metrics": {"roc_auc": 0.864536, "pr_auc": 0.805037, "brier": 0.141977, "capture_at_20": 0.441011},
-  "baselines": {"one_rule": {"roc_auc": 0.645973, "capture_at_20": 0.352528}},
+  "baselines": {"one_rule": {"roc_auc": 0.645973, "pr_auc": 0.569334, "brier": 0.240976, "capture_at_20": 0.352528}, "...": {}},
+  "gain_curve": [{"decile": 1, "leads": 185, "conversions": 173, "conversion_rate": 0.9351, "lift": 2.427, "cumulative_capture": 0.243}, "..."],
+  "reliability": [{"bin_low": 0.0, "bin_high": 0.1, "leads": 498, "mean_predicted": 0.058125, "observed_rate": 0.066265}, "..."],
+  "score_distribution": [{"score_low": 0, "score_high": 5, "converted": 7, "lost": 117, "converted_share": 0.009831, "lost_share": 0.102993}, "..."],
+  "feature_importance": {
+    "method": "mean absolute SHAP value per source column, as a share of the total",
+    "fitted_on": "training rows",
+    "columns": [{"column": "Total Time Spent on Website", "label": "Time on website", "mean_abs_shap": 0.918971, "share": 0.290307, "rank": 1}, "..."]
+  },
   "grade_bands": {"A": {"min_score": 76}, "B": {"min_score": 26}, "C": {"min_score": 0}},
   "limits": ["Scores one public dataset of 9,240 leads...", "..."]
 }
 ```
 
-Every value above is read from `models/model_card.json`. The `algorithm` string says what was actually done: on the shipped model no calibrator was applied, because none improved out-of-fold Brier (D-020). The grade bands are the cut-offs that run produced — the API never hardcodes them, which is what lets a retrain move them without a code change.
+Every value above is read from `models/model_card.json`; the `"..."` strings mark where a real array continues. Three things in that body are contracts rather than conveniences:
+
+- **Every metric is `float | None`.** A metric the card does not carry is sent as `null`, never as `0.0`. A zero-filled metric is a fabricated measurement, and until D-039 this endpoint sent one.
+- **`calibration` is the measured outcome, not an aspiration.** It reads `"none"` because three calibrators were fitted out-of-fold during training and none improved on the raw model's Brier (D-020). `reliability` is the evidence for that decision: ten bins of promised percentage against observed rate, so a client can draw the curve rather than take the claim. `mean_predicted` and `observed_rate` are `null` for an empty bin, because `NaN` is not valid JSON.
+- **`feature_importance.method` travels with the numbers.** "Feature importance" names at least four different quantities; a client that renders the bars without the method is showing a chart that is not evidence of anything. These are mean absolute SHAP values per *source* column, grouped up from the one-hot columns, with the absolute value taken before grouping — signed values cancel across leads and would rank a column that pushes half the leads up and half down as unimportant.
+
+`label` on an importance column is attached by the API from its own mapping, not stored in the card: the card keeps the raw column name, and no client has to own a dictionary of business labels. The grade bands are the cut-offs that training run produced — the API never hardcodes them and never defaults them (D-039), which is what lets a retrain move them without a code change.
+
+`gain_curve`, `reliability`, `score_distribution` and `feature_importance` are all `[]` or `null` for a card written before the run that added them, so a client must tolerate an absent section rather than assume one.
 
 ---
 
@@ -135,10 +153,10 @@ Always exactly three reasons, ordered by absolute contribution. `direction` is `
 ### POST `/score/batch`
 
 ```json
-{ "leads": [ { "prospect_id": "...", "total_time_spent_on_website": 1532 } ] }
+{ "leads": [ { "prospect_id": "...", "lead_origin": "Landing Page Submission", "total_time_spent_on_website": 1532 } ] }
 ```
 
-- `leads`: 1–1,000 items, each identical to the `/score` body. Over the cap → `413`.
+- `leads`: 1–1,000 items, each identical to the `/score` body — `lead_origin` and `total_time_spent_on_website` included, since both are required. This example omitted `lead_origin` until 2026-12-09 and would have been rejected with `422` and `field: "leads.0.lead_origin"`. Over the cap → `413`.
 - Response: `{"results": [...], "count": 2, "model_version": "...", "request_id": "..."}`, same order as the request, one object per lead.
 - `request_id` groups the batch in the prediction log.
 - **Partial failure:** the whole batch is validated first. If any lead is invalid the call returns `422` listing the failing indexes and nothing is scored — a half-scored batch would be worse than none.
@@ -171,13 +189,13 @@ This endpoint is **P2** on the cut list: it is the first thing dropped if the 20
 
 | Status | `code` | When |
 | --- | --- | --- |
-| 400 | `bad_request` | malformed JSON |
 | 404 | `prospect_not_found` | feedback for an unscored lead |
 | 409 | `already_reported` | duplicate feedback |
 | 413 | `batch_too_large` | more than `LEADSCORE_MAX_BATCH` leads |
-| 422 | `validation_error` | a field failed its rule; `field` names it |
+| 422 | `validation_error` | a field failed its rule; `field` names it. **Also malformed JSON** — FastAPI raises the same `RequestValidationError` for a body it cannot parse, and one handler answers both |
 | 500 | `internal_error` | unexpected; the stack trace stays server-side |
-| 503 | `model_unavailable` | the model is not loaded |
+
+Two rows were removed from this table on 2026-12-09 because no code path produced them: `400 bad_request` (malformed JSON is a `422`, verified against the running service) and `503 model_unavailable` (the app refuses to start without a model, so there is no running service without one).
 
 ## Behaviour guarantees
 

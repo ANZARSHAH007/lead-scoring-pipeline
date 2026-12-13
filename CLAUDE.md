@@ -4,7 +4,7 @@ Read this file at the start of every session. Then read the docs that cover the 
 
 ## What this project is
 
-An **AI pipeline** that scores sales leads 0–100 with reasons. Project P1 of a seven-project portfolio roadmap. The pipeline is the product; the Next.js app in `web/` is its demo surface and one client of its HTTP API (D-038 — a Streamlit dashboard filled this role until 2026-11-27). Target delivery **2026-11-29**. Work happens in ten sessions of 1.5–2 hours — see `docs/11_DEVELOPMENT_ROADMAP.md` for task IDs and status.
+An **AI pipeline** that scores sales leads 0–100 with reasons. Project P1 of a seven-project portfolio roadmap. The pipeline is the product; the Next.js app in `web/` is its demo surface and one client of its HTTP API (D-038 — a Streamlit dashboard filled this role until 2026-11-27). Target delivery was **2026-11-29**; the project closed on **2026-12-13** as a locally-run deliverable, with the public deploy dropped on purpose (D-041). Work happened in ten sessions of 1.5–2 hours — see `docs/11_DEVELOPMENT_ROADMAP.md` for task IDs and status.
 
 **Capacity changed on 2026-11-13: mid-term exams are finished.** Until finals the owner is free, so plan on roughly 3–4 h a day instead of 1.5–2 h, and expect two roadmap sessions per sitting rather than one. Every task still ends at a committable point, and the cut list still exists — more hours is a reason to go deeper on the leakage audit, the error analysis and the README, not a reason to add scope nobody asked for.
 
@@ -73,8 +73,8 @@ When work is ready for review, end with: what changed and why, the verification 
 `doctor → read docs → plan → implement → test → review against docs → fix → commit → update docs`
 
 Tests are two suites now, and both have to pass before anything is reported as working:
-`.venv/Scripts/python -m pytest` from the root (260 tests) and `npm test` from `web/`
-(42 tests). CI runs only the first.
+`.venv/Scripts/python -m pytest` from the root (264 tests) and `npm test` from `web/`
+(58 tests). CI runs only the first.
 
 Start with `.venv/Scripts/python scripts/doctor.py`. It takes two seconds and tells an
 environment fault from a code fault; Phase 3 lost a training run to each kind. When the smoke

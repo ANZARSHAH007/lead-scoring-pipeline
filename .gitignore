@@ -3,6 +3,11 @@ data/raw/*
 !data/raw/.gitkeep
 !data/raw/README.md
 data/*.db
+# SQLite's sidecars. The log is in WAL mode, so a live database is three files, not one -
+# and `data/*.db` matches none of the other two.
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
 data/interim/
 data/processed/
 

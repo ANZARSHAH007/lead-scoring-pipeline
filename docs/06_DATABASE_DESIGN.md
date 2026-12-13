@@ -167,34 +167,51 @@ There is no model database. Two artifacts and a run log are enough, and each is 
 
 | Artifact | Path | Contents |
 | --- | --- | --- |
-| Model | `models/model.joblib` | the fitted `Pipeline`: ColumnTransformer + calibrated estimator |
-| Model card | `models/model_card.json` | version, training date, data fingerprint, feature list, test metrics, grade cut-offs, stated limits |
-| Run history | `./mlruns` (MLflow file store) | every run's params, metrics, plots and model |
+| Model | `models/model.joblib` | the fitted `Pipeline`: `ColumnTransformer` + `LGBMClassifier`, **uncalibrated** — three calibrators were measured out-of-fold and none improved Brier (D-020). The bundle also carries an uncalibrated twin used for explanations (D-021) |
+| Model card | `models/model_card.json` | version, creation date, the held-out fingerprint, feature lists, selection detail, calibration evidence, reliability, score distribution, feature importance, grade cut-offs, every approach's test metrics, the decile table, the quality gate's six checks and the stated limitations |
+| Run history | `sqlite:///mlflow.db` (MLflow, SQLite backend) | every run's params, metrics, plots and model. **Not `./mlruns`** — MLflow 3.18 retired the plain file store, which cost this project a training run (D-017) |
 
-`model_card.json` shape — the serving lane reads this, so it is a contract:
+`model_card.json` shape — the serving lane reads this, so it is a contract. **The block below
+was invented in advance and never matched the file**: it used `trained_at`, `metrics`,
+`grade_bands` and `limits`, while the card has always used `created_at`, `test_metrics`,
+`grades` and `limitations`, and it claimed a calibrated algorithm string. Corrected on
+2026-12-14 against the real card written by version `20261209-6ae06cc8`. Fifteen top-level
+keys:
 
-```json
-{
-  "model_version": "lgbm-2026-11-26",
-  "trained_at": "2026-11-26T18:40:00Z",
-  "trained_by": "make train",
-  "data_fingerprint": {"rows": 9240, "columns": 37, "target_rate": 0.3854, "sha256": "<csv hash>"},
-  "algorithm": "LightGBM + CalibratedClassifierCV(sigmoid)",
-  "feature_set": "shipping",
-  "features": ["lead_origin", "lead_source", "total_visits", "total_time_spent_on_website", "page_views_per_visit", "..."],
-  "excluded_as_leakage": ["Tags", "Lead Quality", "Asymmetrique Activity Index", "Asymmetrique Profile Index", "Asymmetrique Activity Score", "Asymmetrique Profile Score"],
-  "metrics": {"roc_auc": null, "pr_auc": null, "brier": null, "capture_at_20": null},
-  "baselines": {"random": {"roc_auc": 0.5, "capture_at_20": 0.20}, "one_rule": {}, "logistic_regression": {}},
-  "grade_bands": {"A": {"min_score": null}, "B": {"min_score": null}, "C": {"min_score": 0}},
-  "limits": [
-    "Ranks leads; it does not decide whether to contact one.",
-    "Trained on X Education web leads; untested on any other population.",
-    "Excludes all columns a sales rep fills in after contact."
-  ]
-}
+```
+model_version        str  - "<date>-<git sha>", e.g. "20261209-6ae06cc8"
+created_at           str  - ISO 8601, UTC
+headline             {metric, value, says}  - the card's own plain-English sentence
+data                 {rows_train, rows_test, test_set_fingerprint, test_set_openings,
+                      expected_rows, expected_target_rate}
+features             {admissible_source_columns[13], transformed_count,
+                      excluded: {banned_for_leakage[6], activity_columns[2],
+                                 near_constant_flags[12], ...}}
+selection            {winner, cv_roc_auc_mean, cv_roc_auc_std, cv_folds, optuna_trials, params}
+calibration          {method, brier_by_method: {none, sigmoid, isotonic},
+                      brier_improvement_vs_uncalibrated, chosen_because}
+reliability          [10 x {bin_low, bin_high, leads, mean_predicted, observed_rate}]
+score_distribution   [20 x {score_low, score_high, converted, lost,
+                            converted_share, lost_share}]
+feature_importance   {method, fitted_on, why_not_gain,
+                      columns: [13 x {column, mean_abs_shap, share, rank}]}
+grades               {A_from_score, B_from_score, C_from_score, policy, fitted_on}
+test_metrics         [5 x {name, roc_auc, pr_auc, brier, capture_at_20, rows}]
+decile_lift          [10 x {decile, leads, conversions, conversion_rate, lift,
+                            cumulative_capture}]
+quality_gate         {passed, checks: [6 x {check, passed, value, threshold, why}]}
+limitations          [4 x str]
 ```
 
-`null` values are deliberate: the card is written by a real run, and nothing publishes a metric it has not measured.
+**The API renames some of these, and docs/07 is the contract for that half.** `/model-info`
+serves `created_at` as `trained_at`, the shipped row of `test_metrics` as `metrics` with the
+other four as `baselines`, `grades` as `grade_bands`, `limitations` as `limits` and
+`decile_lift` as `gain_curve`. It also attaches a business `label` to each importance column,
+which the card does not store. Confusing the two shapes is what produced the block above.
+
+**Nothing publishes a metric it has not measured.** A metric absent from the card is served as
+`null`, never `0.0` (D-039), and a run that fails the quality gate writes no card here at all
+— it writes `reports/model_card_rejected.json`, where the serving lane cannot read it.
 
 **Versioning:** `model_version` is `<algorithm>-<training date>`, stored in the card, returned by `/health` and `/model-info`, and written on every prediction row. Rollback is replacing `models/` with a previous build artifact — no migration, no state to unwind.
 

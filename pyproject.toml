@@ -45,7 +45,7 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/nextlevelbuilder/lead-scoring-pipeline"
+Repository = "https://github.com/ANZARSHAH007/lead-scoring-pipeline"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/leadscore"]

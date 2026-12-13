@@ -1,0 +1,47 @@
+# Dependency updates (docs/09).
+#
+# docs/09 has claimed "pinned with a lockfile; Dependabot or pip-audit in CI" since 2026-11-13
+# while neither existed. This file is the cheaper half of that claim, and it is the half that
+# matters here: a transitive CVE in a pinned lockfile is the most likely real vulnerability in
+# a project with no authentication and no public traffic.
+#
+# Weekly, not daily: this is a portfolio project, and a pull request every morning would train
+# its owner to ignore them.
+version: 2
+updates:
+  # The Python pipeline. `requirements.lock` is the tested resolution (D-019) and pyproject
+  # states the lower bounds; Dependabot reads both.
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      # One line, imperative, no trailer - the same rule the owner set for his own commits.
+      prefix: "Update"
+    groups:
+      # One pull request for the test tooling, which moves often and breaks nothing.
+      dev-tooling:
+        patterns: ["pytest*", "ruff", "coverage*", "hypothesis"]
+
+  # The browser front end.
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "Update"
+    groups:
+      types:
+        patterns: ["@types/*"]
+
+  # The workflow actions themselves. A pinned `actions/checkout@v4` still ages.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "Update"

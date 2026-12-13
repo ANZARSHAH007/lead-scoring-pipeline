@@ -170,16 +170,18 @@ class Explainer:
         self.feature_names = ft.feature_names(self.preprocessor)
         self._explainer = shap.TreeExplainer(self.tree)
 
-    def contributions(self, row: pd.DataFrame) -> dict[str, float]:
-        """Signed contribution of every source column, for a single lead."""
-        if len(row) != 1:
-            raise ValueError(f"explain one lead at a time, got {len(row)} rows")
+    def _shap_matrix(self, frame: pd.DataFrame) -> np.ndarray:
+        """SHAP values for every row of `frame`, shaped `(rows, features)`.
 
-        transformed = self.preprocessor.transform(row)
+        One call, however many rows. TreeExplainer attributes each row independently, so a
+        batch gives bit-identical values to the same rows explained one at a time - which is
+        checked by `test_a_batch_explains_each_lead_exactly_as_a_single_call_would`.
+        """
+        transformed = self.preprocessor.transform(frame)
         with warnings.catch_warnings():
             # SHAP announces that its LightGBM binary output is now a list of arrays. Both
-            # shapes are handled three lines below, so the notice is noise here - and this
-            # runs once per scored lead in the API, where noise costs something.
+            # shapes are handled below, so the notice is noise here - and this runs on the
+            # request path, where noise costs something.
             warnings.filterwarnings(
                 "ignore", message="LightGBM binary classifier with TreeExplainer"
             )
@@ -190,12 +192,34 @@ class Explainer:
         # (classes, rows, features) in older ones. Take the positive class either way.
         if values.ndim == 3:
             values = values[-1]
-        flat = np.asarray(values).reshape(len(self.feature_names))
-        return ft.group_by_source(self.feature_names, flat)
+        return np.asarray(values).reshape(len(frame), len(self.feature_names))
 
-    def reasons(self, row: pd.DataFrame, count: int = REASON_COUNT) -> list[Reason]:
-        """The `count` strongest reasons for one lead, strongest first."""
-        grouped = self.contributions(row)
+    def contributions(self, row: pd.DataFrame) -> dict[str, float]:
+        """Signed contribution of every source column, for a single lead."""
+        if len(row) != 1:
+            raise ValueError(f"explain one lead at a time, got {len(row)} rows")
+        return ft.group_by_source(self.feature_names, self._shap_matrix(row)[0])
+
+    def contributions_frame(self, frame: pd.DataFrame) -> list[dict[str, float]]:
+        """The same thing for many leads, with **one** SHAP call for the whole frame.
+
+        This exists because NFR-2 failed. The API scored 1,000 leads in 32.5 s against a 10 s
+        target, measured on 2026-12-14, because `/score/batch` called `reasons()` once per
+        row - so the explainer ran a thousand times on one row each, paying SHAP's per-call
+        overhead a thousand times over. Nothing about the attributions needed that.
+        """
+        if not len(frame):
+            return []
+        matrix = self._shap_matrix(frame)
+        return [ft.group_by_source(self.feature_names, matrix[index]) for index in range(len(frame))]
+
+    @staticmethod
+    def _rank(grouped: dict[str, float], count: int) -> list[Reason]:
+        """The `count` strongest contributions as reasons, strongest first.
+
+        Ranked on the absolute value and reported with its sign: the magnitude says which
+        columns decided this lead, the sign says which way each one pushed.
+        """
         ranked = sorted(grouped.items(), key=lambda item: abs(item[1]), reverse=True)
         reasons: list[Reason] = []
         for column, weight in ranked[:count]:
@@ -210,8 +234,15 @@ class Explainer:
             )
         return reasons
 
+    def reasons(self, row: pd.DataFrame, count: int = REASON_COUNT) -> list[Reason]:
+        """The `count` strongest reasons for one lead, strongest first."""
+        return self._rank(self.contributions(row), count)
+
+    def reasons_frame(self, frame: pd.DataFrame, count: int = REASON_COUNT) -> list[list[Reason]]:
+        """Reasons for every row, in order, from one SHAP call. See `contributions_frame`."""
+        return [self._rank(grouped, count) for grouped in self.contributions_frame(frame)]
+
 
 def explain_frame(model: Any, frame: pd.DataFrame, count: int = REASON_COUNT) -> list[list[Reason]]:
-    """Reasons for every row of a frame, in order. One explainer, many leads."""
-    explainer = Explainer(model)
-    return [explainer.reasons(frame.iloc[[index]], count) for index in range(len(frame))]
+    """Reasons for every row of a frame, in order. One explainer, one SHAP call, many leads."""
+    return Explainer(model).reasons_frame(frame, count)

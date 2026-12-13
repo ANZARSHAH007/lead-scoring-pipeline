@@ -4,7 +4,9 @@
 
 Scores a sales lead 0–100 the moment it arrives, and says why in three plain-English reasons, so a sales team calls the most likely converters first.
 
-**Status:** Phases 1–6 complete as of 2026-11-21 — data contract, leakage audit, training, calibration, evaluation, explanations, the scoring API, a Next.js front end, the Docker image and CI. `ruff` clean, **259 Python tests + 34 front-end tests passing**. Every push to `main` builds the image, starts the container, scores a lead through it, then retrains on the real dataset and runs the quality gate — the badge above is that pipeline. **Not yet deployed:** there is no public URL until T-604. Target delivery **2026-11-29**. Progress by task: [docs/11](docs/11_DEVELOPMENT_ROADMAP.md).
+**Status: complete, 2026-12-13.** Data contract, leakage audit, training, calibration, evaluation, explanations, the scoring API, a Next.js front end, the Docker image and CI. `ruff` clean, **264 Python tests + 58 front-end tests passing**. Every push builds the image, starts the container, scores a lead through it and checks the front end; every push to `main` also retrains on the real dataset and runs the quality gate — the badge above is that pipeline.
+
+**It runs locally, and that is the deliverable.** There is no public demo URL: a hosted demo needs a billing account, and this project is deliberately free of paid services end to end (D-041). The quickstart below brings the whole thing up in five minutes, and the model card page serves every number from a real training run. Progress by task: [docs/11](docs/11_DEVELOPMENT_ROADMAP.md).
 
 This is project P1 of a seven-project AI-engineering portfolio. The deliverable is an **AI pipeline** — data contract, training, evaluation, calibration, explanation, serving and a retraining loop — not an end-user application. The front end in `web/` exists only to demonstrate the pipeline — it holds no model and computes no score, and the pipeline is unchanged by its existence.
 
@@ -47,14 +49,21 @@ The last row is deliberate: it shows how much accuracy comes from columns that o
 ## Live demo
 
 <!-- demo:start -->
-**Not deployed yet.** The image, the compose file and the deploy steps are written
-([deploy/cloudrun/DEPLOY.md](deploy/cloudrun/DEPLOY.md)); the service needs a Google Cloud
-account, so the URL appears here once it exists. Until then the quickstart below runs the
-whole thing locally in two commands.
+**There is no hosted demo, on purpose.** Every host that runs a 1.2 GB container with a
+LightGBM model and SHAP inside it wants a card on file: Hugging Face made its Docker SDK
+PRO-only in July 2026 (D-029), and Cloud Run needs a billing account even inside the free
+tier. The constraint on this project was zero cost, so the demo is the repository
+(D-041).
 
-The original target was Hugging Face Spaces, which made its Docker SDK PRO-only in July 2026
-([docs/14](docs/14_CHANGELOG_AND_DECISIONS.md), D-029). The image did not change — that is
-the dividend of building a portable container rather than a host-specific app.
+**What that costs a reviewer: five minutes.** The quickstart below is the demo, and it is
+checked by CI on every push — the container is built, started and scored through on a clean
+Linux runner, so "it runs on a machine that is not the author's" is a tested claim rather
+than a hope.
+
+**What it does not cost:** anything about the pipeline. The deploy path is written and
+complete ([deploy/cloudrun/DEPLOY.md](deploy/cloudrun/DEPLOY.md)), the image honours the
+`PORT` variable Cloud Run injects (checked in CI), and nothing about the code assumes
+localhost. Pointing it at a host is a billing decision, not an engineering one.
 <!-- demo:end -->
 
 ## How it fits together
@@ -95,8 +104,11 @@ Full module map in [docs/05_TECHNICAL_ARCHITECTURE.md](docs/05_TECHNICAL_ARCHITE
 
 Stated plainly, because a reviewer will look for these:
 
-- **No demo URL yet** — the deploy is written but not run (T-604).
-- **No demo GIF** — it records the deployed demo, so it waits on the URL (T-605).
+- **No demo URL** — a decision, not a gap (D-041). The deploy is written, the image takes an
+  injected `PORT`, and CI proves the container serves; what is missing is a billing account,
+  which this project chose not to need.
+- **No demo GIF** — it was specified to record the deployed demo. With no deploy, the
+  quickstart and the model card page are the demo instead.
 - **The Docker build is unverified locally.** Docker is not installed on the author's
   machine, so the image is proved by CI, which builds it and polls `/health` inside the
   running container on every push. Marked `Done (untested)` in the roadmap until the author
@@ -180,9 +192,19 @@ curl -X POST http://localhost:8000/score \
 }
 ```
 
-That is a real response, pasted from running the request above against model
-`20261209-6ae06cc8`. A lead with nothing known and no time on the site scores **31, grade B**
-from the same model. The request accepts only the 13
+That is a real response, re-run against model `20261209-6ae06cc8` on 2026-12-13 and pasted
+unedited.
+
+For contrast, send the three required fields and nothing else — `prospect_id`, `lead_origin`
+and `total_time_spent_on_website: 0` — and the score depends almost entirely on where the lead
+came from: `Lead Add Form` scores **31, grade B**, while `Landing Page Submission` scores
+**4, grade C** and `Lead Import` scores **3**. All four were run against the same model. That
+28-point spread on one field is the model saying something a sales team already suspects: a
+lead that filled in a form on purpose is worth more than one that arrived in a bulk import,
+and it is worth more *before* anyone has spoken to them. This README claimed a flat
+"31, grade B" for any bare lead until 2026-12-13, which was true of exactly one of the four.
+
+The request accepts only the 13
 columns known when a lead arrives — send `last_activity` and you get a `422`, because that
 column is filled in *after* sales has made contact and the model is not allowed to see it.
 Full contract in [docs/07_API_DOCUMENTATION.md](docs/07_API_DOCUMENTATION.md).
@@ -235,4 +257,4 @@ Working rules for AI coding sessions live in [CLAUDE.md](CLAUDE.md).
 
 ## Licence and data
 
-Code: MIT (to be added). The X Education lead dataset is third-party; it is downloaded by the user, never redistributed in this repo.
+Code: **MIT** — see [LICENSE](LICENSE). The X Education lead dataset is third-party; it is downloaded by the user, never redistributed in this repo.

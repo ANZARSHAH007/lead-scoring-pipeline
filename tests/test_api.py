@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import time
 import warnings
 from pathlib import Path
 from typing import Any
@@ -460,6 +461,35 @@ def test_the_model_is_loaded_once_not_per_request(client, monkeypatch) -> None:
     for _ in range(3):
         client.post("/score", json=VALID_LEAD)
     assert calls == [], "an explainer was built during a request"
+
+
+def test_a_thousand_leads_are_scored_within_the_batch_budget(client) -> None:
+    """NFR-2: 1,000 leads in under 10 s. Specified from Phase 0, measured for the first time
+    on 2026-12-14 - and it **failed**, at 32.5 s against the real model, because the batch
+    path called the SHAP explainer once per row. One call for the whole frame brought the
+    same 1,000 leads to 4.1 s with byte-identical output (D-042).
+
+    What this test actually defends is the shape of the cost, not the wall-clock number: it
+    runs against the small fixture model, so it is faster here than in production, and a
+    loaded CI runner is slower than a laptop. A regression to per-row explanation is roughly
+    eightfold and trips this budget on any machine; a 20% slowdown from something else is not
+    what it is looking for. The real model's number is re-measured by hand and recorded in
+    docs/02 - it is not something a fixture can assert.
+    """
+    leads = [
+        {**VALID_LEAD, "prospect_id": f"nfr2-{index}", "total_time_spent_on_website": 600 + index}
+        for index in range(1000)
+    ]
+
+    started = time.perf_counter()
+    response = client.post("/score/batch", json={"leads": leads})
+    elapsed = time.perf_counter() - started
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 1000
+    assert all(len(result["reasons"]) == 3 for result in body["results"])
+    assert elapsed < 10, f"1,000 leads took {elapsed:.1f} s against the 10 s target (NFR-2)"
 
 
 def test_single_score_latency_is_within_the_target(client) -> None:

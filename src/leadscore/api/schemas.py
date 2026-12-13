@@ -233,6 +233,54 @@ class GainPoint(BaseModel):
     cumulative_capture: float
 
 
+class ReliabilityPoint(BaseModel):
+    """One bin of the reliability curve: what the model promised against what happened.
+
+    `mean_predicted` and `observed_rate` are `None` for an empty bin rather than `NaN`, which
+    is not valid JSON and which `json.dumps` would have emitted unquoted.
+    """
+
+    bin_low: float
+    bin_high: float
+    leads: int
+    mean_predicted: float | None = None
+    observed_rate: float | None = None
+
+
+class ScoreBand(BaseModel):
+    """One bar of the score histogram, split by what actually happened."""
+
+    score_low: int
+    score_high: int
+    converted: int
+    lost: int
+    converted_share: float
+    lost_share: float
+
+
+class ImportantColumn(BaseModel):
+    """One source column's share of the model's total attribution."""
+
+    column: str
+    label: str = Field(description="The business label, so a client need not own a mapping.")
+    mean_abs_shap: float
+    share: float
+    rank: int
+
+
+class FeatureImportance(BaseModel):
+    """Global importance, with how it was produced attached to it.
+
+    The method travels with the numbers deliberately: "feature importance" names at least
+    four different quantities, and a bar chart that does not say which one it is showing is
+    not evidence of anything.
+    """
+
+    method: str
+    fitted_on: str
+    columns: list[ImportantColumn] = Field(default_factory=list)
+
+
 class ModelInfoResponse(BaseModel):
     """Read from the model card, never recomputed.
 
@@ -261,6 +309,9 @@ class ModelInfoResponse(BaseModel):
         default_factory=list,
         description="Cumulative gain by decile. Empty when the card has no decile table.",
     )
+    reliability: list[ReliabilityPoint] = Field(default_factory=list)
+    score_distribution: list[ScoreBand] = Field(default_factory=list)
+    feature_importance: FeatureImportance | None = None
     grade_bands: dict[str, GradeBand]
     limits: list[str]
 

@@ -5,7 +5,7 @@
  * `dashboard/client.py` is separate from `dashboard/app.py`: this is the part with rules in
  * it, and rules should be testable without rendering anything.
  *
- * The accepted shape is **the same one the Streamlit dashboard accepts**, so a file works in
+ * The accepted shape is **the same one the API's batch endpoint accepts**, so a file works in
  * either front end. That is a property worth keeping: two clients of one API that disagree
  * about its input are two bugs waiting to happen.
  */

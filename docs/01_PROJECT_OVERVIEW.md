@@ -28,7 +28,7 @@ That number — **Capture@20%** — is the deliverable. Model accuracy matters o
 | Make scores trustworthy, not merely ordered | Brier score; reliability curve near the diagonal | a score of 70 must mean roughly a 70% chance, or reps stop believing it |
 | Make every score explainable | 3 SHAP-derived reasons per lead, in plain words | a rep ignores a number they cannot argue with |
 | Prove honest measurement | published results table including a leakage row | most public notebooks on this dataset quietly use post-contact columns |
-| Be deployable, not a notebook | `docker compose up`, live demo URL, CI quality gate | P1 exists to prove the owner can ship and measure |
+| Be deployable, not a notebook | `docker compose up`, a container CI builds and scores through on every push, and a CI quality gate. **No live demo URL** — dropped on purpose, because a host for this image needs a billing account and the project was built to cost nothing (D-041) | P1 exists to prove the owner can ship and measure. Deployable is a property of the artifact, and it is tested: the image builds, starts, honours an injected `PORT` and scores a lead on a clean Linux runner. Deployed is a billing decision |
 
 ## Secondary objective: portfolio proof
 
@@ -40,8 +40,8 @@ P1 has no login and no multi-tenancy. "Users" here means the four parties whose 
 
 | Party | What they need from it | Where they meet it |
 | --- | --- | --- |
-| **Sales rep** | a ranked call list and a reason per lead | dashboard page 1 — upload a CSV, get it ranked |
-| **Sales manager** | confidence the ranking is real, and how many leads to work | dashboard page 3, the model card: metrics, calibration plot, grade bands, stated limits |
+| **Sales rep** | a ranked call list and a reason per lead | `/rank` — upload a CSV, get it ranked |
+| **Sales manager** | confidence the ranking is real, and how many leads to work | `/model`, the model card: metrics against four baselines, the reliability curve, the score distribution by outcome, feature importance, grade bands and stated limits |
 | **A CRM or another service** | score one lead, or a batch, as JSON | `POST /score`, `POST /score/batch` |
 | **The maintainer (owner)** | retrain, compare runs, roll back | `make train`, MLflow, versioned `model.joblib` + `model_card.json` |
 

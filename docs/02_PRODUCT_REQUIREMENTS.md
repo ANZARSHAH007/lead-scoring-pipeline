@@ -81,9 +81,11 @@ LightGBM, tuned with Optuna for 30–50 trials on cross-validated ROC-AUC. Wrapp
 
 Every scoring call writes one row per lead to SQLite: timestamp, model version, input JSON, score, grade, latency. `/feedback` later attaches the real outcome to a `prospect_id`, which makes live accuracy measurable and supplies future training rows.
 
-### FR-9 Dashboard **[C]**
+### FR-9 Front end **[C]**
 
-Streamlit, three pages: **Rank leads** (upload CSV → sorted table with grades and reasons, downloadable), **Try one lead** (form → single score), **Model card** (test metrics, calibration plot, feature importance, stated limits). The dashboard calls the API over HTTP; it never imports the model.
+Three pages: **Rank leads** (upload CSV → sorted table with grades and reasons, downloadable), **Try one lead** (form → single score), **Model card** (test metrics, reliability curve, score distribution, feature importance, stated limits). It calls the API over HTTP and never imports the model.
+
+Built as a **Next.js app in `web/`** (D-038, 2026-11-27). This requirement said *Streamlit* until 2026-12-14; a Streamlit dashboard filled the role until that date and `dashboard/` was then deleted. The requirement itself never changed — three pages, HTTP only, no model in the client — which is why swapping the technology changed nothing in `src/`.
 
 ### FR-10 Quality gate in CI **[C]**
 
@@ -97,14 +99,14 @@ CI fails if lint or tests fail, or if a retrained model's test ROC-AUC does not 
 
 | ID | Requirement | Target | How it is verified |
 | --- | --- | --- | --- |
-| NFR-1 | Single-lead latency | p95 < 300 ms server-side, model already loaded | timing recorded per request in the prediction log |
-| NFR-2 | Batch throughput | 1,000 leads in < 10 s | integration test with a 1,000-row fixture |
-| NFR-3 | Reproducibility | same data + same seed → identical metrics | `make train` twice on the fixture in CI; metrics compared |
+| NFR-1 | Single-lead latency | p95 < 300 ms server-side, model already loaded | **met** — `test_single_score_latency_is_within_the_target` reads the p95 back out of the prediction log rather than asserting it |
+| NFR-2 | Batch throughput | 1,000 leads in < 10 s | **met, after a fix.** First measured 2026-12-14 against the real model: **32.5 s, a 3.2x miss**, because `/score/batch` ran the SHAP explainer once per row. One call per frame brought it to **4.1 s** with byte-identical output (D-042). `test_a_thousand_leads_are_scored_within_the_batch_budget` holds the budget on the fixture model |
+| NFR-3 | Reproducibility | same data + same seed → identical metrics | **met, from 2026-12-14** — `test_two_runs_on_the_same_fixture_produce_identical_metrics` runs selection twice and compares exactly. Before that date only the *split* was checked, which said nothing about the models fitted on it |
 | NFR-4 | Cold start | API ready < 15 s after container start | `/health` polled in the Docker smoke test |
 | NFR-5 | Resource ceiling | ≤ 1 vCPU, ≤ 2 GB RAM, image < 1.5 GB | measured at build; `docker stats` under batch load |
 | NFR-6 | Input robustness | an unknown category or a null never 500s | property tests over malformed payloads |
-| NFR-7 | Explanation cost | SHAP reasons add < 100 ms per lead | benchmark in the API test |
-| NFR-8 | Repo runnability | a stranger runs it from the README with no help | a friend attempts it at the Phase-1 gate |
+| NFR-7 | Explanation cost | SHAP reasons add < 100 ms per lead | **met** — benchmarked 2026-12-14 against the real model: `reasons()` costs **36.7 ms** for one lead (against 33.0 ms for the prediction alone), and **1.94 ms per lead** inside a batch. Measured by hand and recorded here; no test asserts the real model's wall clock, because a fixture cannot |
+| NFR-8 | Repo runnability | a stranger runs it from the README with no help | **open, and the most important thing left** (T-701, OQ-12). Since D-041 dropped the hosted demo, the README is the demo. CI covers the machine half on every push: a clean Linux runner installs from the lockfile, runs both suites, builds the image, starts it and scores a lead through it |
 | NFR-9 | Demo accessibility | text contrast ≥ 4.5:1, keyboard-navigable, usable at 1024 px | checklist in `08_UI_UX_DESIGN_SYSTEM.md` |
 | NFR-10 | No secret or dataset in git history | zero findings | `.gitignore` plus a pre-push grep for the data filename and key patterns |
 

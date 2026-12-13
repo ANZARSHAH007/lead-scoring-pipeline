@@ -75,6 +75,38 @@ def test_the_whole_chain_runs_on_the_fixture(settings: cfg.Settings) -> None:
     assert best.mean_auc > 0.6, f"the fixture carries no learnable signal: {best}"
 
 
+def test_two_runs_on_the_same_fixture_produce_identical_metrics(
+    settings: cfg.Settings,
+) -> None:
+    """The reproducibility layer docs/10 has specified since 2026-11-13.
+
+    The doc called it blocking and named it in the layer table; what existed was
+    `test_the_same_seed_reproduces_the_same_split`, which checks the *split* and says nothing
+    about the models fitted on it. An unseeded estimator, a dict-ordering dependency or a
+    thread-count effect would all pass that test and still make every published number
+    unverifiable - and "a second run of `make train` on the same data must reproduce the same
+    metrics" is a rule in CLAUDE.md, not an aspiration.
+
+    Equality is exact, not to a tolerance. These are the same computation on the same bytes
+    with the same seed: anything other than an identical float is a bug, and rounding to six
+    decimal places would hide the first symptom of one.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", schema.DataDriftWarning)
+        first, first_split = train.run_selection(settings)
+        second, second_split = train.run_selection(settings)
+
+    assert [result.name for result in first] == [result.name for result in second]
+    for before, after in zip(first, second, strict=True):
+        assert before.mean_auc == after.mean_auc, f"{before.name} drifted between runs"
+        assert before.std_auc == after.std_auc, f"{before.name} drifted between runs"
+
+    # The split has to be identical too, or the metrics above would be comparing two
+    # different held-out sets and agreeing by luck.
+    assert list(first_split.x_test.index) == list(second_split.x_test.index)
+    assert first_split.sizes == second_split.sizes
+
+
 def test_the_report_and_its_figure_are_written(settings: cfg.Settings) -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", schema.DataDriftWarning)

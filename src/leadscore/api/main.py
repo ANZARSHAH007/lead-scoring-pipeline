@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -44,6 +45,58 @@ COLUMN_TO_FIELD: dict[str, str] = {column: field for field, column in sc.FIELD_T
 
 #: The four metrics docs/02 requires in the results table, in its column order.
 METRIC_KEYS: tuple[str, ...] = ("roc_auc", "pr_auc", "brier", "capture_at_20")
+
+
+def _finite(value: object) -> float | None:
+    """A float, or None for an absent bin or a NaN. Never a NaN in a JSON body."""
+    if value is None:
+        return None
+    number = float(value)  # type: ignore[arg-type]
+    return None if math.isnan(number) or math.isinf(number) else number
+
+
+def _importance(block: dict[str, Any]) -> sc.FeatureImportance | None:
+    """The card's importance block, with each column's business label attached.
+
+    The label is added here rather than in the browser so that any client - a notebook, a
+    second front end - gets readable names without having to own a copy of the mapping.
+    """
+    columns = block.get("columns") or []
+    if not columns:
+        return None
+    return sc.FeatureImportance(
+        method=str(block.get("method", "unspecified")),
+        fitted_on=str(block.get("fitted_on", "unspecified")),
+        columns=[
+            sc.ImportantColumn(
+                column=row["column"],
+                label=COLUMN_LABEL.get(row["column"], row["column"]),
+                mean_abs_shap=float(row["mean_abs_shap"]),
+                share=float(row["share"]),
+                rank=int(row["rank"]),
+            )
+            for row in columns
+        ],
+    )
+
+
+#: Raw column -> the words a salesperson would use. The API field names are snake_case
+#: versions of these, which is not the same thing as a label a reader can act on.
+COLUMN_LABEL: dict[str, str] = {
+    "Total Time Spent on Website": "Time on website",
+    "TotalVisits": "Visits",
+    "Page Views Per Visit": "Page views per visit",
+    "Lead Origin": "How the lead arrived",
+    "Lead Source": "Source",
+    "Specialization": "Specialisation",
+    "What is your current occupation": "Current occupation",
+    "What matters most to you in choosing a course": "What matters most to them",
+    "City": "City",
+    "Country": "Country",
+    "How did you hear about X Education": "How they heard about it",
+    "Do Not Email": "Do not email",
+    "Do Not Call": "Do not call",
+}
 
 
 @dataclass
@@ -193,16 +246,26 @@ async def _unexpected_error(request: Request, error: Exception) -> JSONResponse:
 # ---------------------------------------------------------------------------
 
 
-def _reasons_for(service: Service, frame, index: int) -> list[sc.Reason]:
-    """Three reasons for one row, named in the caller's vocabulary."""
-    reasons = service.explainer.reasons(frame.iloc[[index]])
+def _reasons_for_frame(service: Service, frame) -> list[list[sc.Reason]]:
+    """Three reasons per row, named in the caller's vocabulary, from one SHAP call.
+
+    This took one row at a time until 2026-12-14, which is why `/score/batch` missed NFR-2 by
+    more than three times over: 1,000 leads took 32.5 s against a 10 s target, because the
+    explainer paid its per-call overhead a thousand times. TreeExplainer attributes each row
+    independently, so batching changes the cost and not a single attribution - checked by
+    re-scoring 60 varied leads across the change and comparing every score, probability, grade
+    and reason.
+    """
     return [
-        sc.Reason(
-            feature=COLUMN_TO_FIELD.get(reason.feature, reason.feature),
-            direction=reason.direction,
-            text=reason.phrase.capitalize(),
-        )
-        for reason in reasons
+        [
+            sc.Reason(
+                feature=COLUMN_TO_FIELD.get(reason.feature, reason.feature),
+                direction=reason.direction,
+                text=reason.phrase.capitalize(),
+            )
+            for reason in row
+        ]
+        for row in service.explainer.reasons_frame(frame)
     ]
 
 
@@ -212,6 +275,7 @@ def _score_leads(service: Service, leads: list[sc.Lead]) -> tuple[list[sc.ScoreR
     frame = sc.leads_to_frame(leads)
     probabilities = np.asarray(service.model.predict_proba(frame))[:, 1]
     scores = ev.to_score(probabilities)
+    reasons = _reasons_for_frame(service, frame)
 
     results = [
         sc.ScoreResult(
@@ -219,7 +283,7 @@ def _score_leads(service: Service, leads: list[sc.Lead]) -> tuple[list[sc.ScoreR
             score=int(scores[index]),
             probability=float(probabilities[index]),
             grade=service.grade(int(scores[index])),
-            reasons=_reasons_for(service, frame, index),
+            reasons=reasons[index],
             model_version=service.version,
             scored_at=datetime.now(UTC),
         )
@@ -310,6 +374,20 @@ async def model_info(request: Request) -> sc.ModelInfoResponse:
             if name != "lightgbm_shipped"
         },
         gain_curve=[sc.GainPoint(**point) for point in card.get("decile_lift", [])],
+        # NaN is what `reliability_curve` uses for an empty bin and it is not valid JSON, so
+        # it becomes null here rather than reaching a parser as a bare `NaN` token (D-039).
+        reliability=[
+            sc.ReliabilityPoint(
+                bin_low=point["bin_low"],
+                bin_high=point["bin_high"],
+                leads=point["leads"],
+                mean_predicted=_finite(point.get("mean_predicted")),
+                observed_rate=_finite(point.get("observed_rate")),
+            )
+            for point in card.get("reliability", [])
+        ],
+        score_distribution=[sc.ScoreBand(**band) for band in card.get("score_distribution", [])],
+        feature_importance=_importance(card.get("feature_importance") or {}),
         grade_bands={
             "A": sc.GradeBand(min_score=a_from),
             "B": sc.GradeBand(min_score=b_from),

@@ -966,7 +966,181 @@ again** button in its place.
 four lines away. Three of the model card page's eight specified sections are still missing
 (reliability curve, score distribution, feature importance); feature importance additionally
 needs training-side work, because the card carries no importance block at all. Those are
-scoped, not done.
+scoped, not done. *(Built the same day — D-040.)*
+
+### D-040 - The model card measures its own honesty, and the last three sections are built
+
+**Date:** 2026-12-09
+**Status:** Accepted
+**Supersedes nothing.** Completes the three sections D-039 left scoped.
+
+`pages/model-card.md` has specified eight sections since the design system was generated.
+Five were built. The three that were not are the three that need the training run to measure
+something it was not measuring: a reliability curve, a score distribution split by outcome,
+and feature importance. A chart cannot be added to the front end for data the card does not
+carry, so this is a pipeline change first and a UI change second.
+
+**What the training run now measures.** `evaluate.py` gained `score_distribution()` and
+`feature_importance()`, and `build_model_card()` gained the three blocks. `reliability` was
+already computed and already in the card; it had never been served.
+
+- **`feature_importance` is mean absolute SHAP per source column, not LightGBM's importance.**
+  `feature_importances_` would have been one line and would have answered a different
+  question: it counts splits or sums gain, and a column can be split on constantly while
+  moving few predictions. SHAP values are in the units of the model's output, which is what
+  "leans on" means to a reader. The absolute value is taken **before** grouping the one-hot
+  columns back to their source column. Signed values are correct per lead - that is what
+  `/try`'s reason strings use - but they cancel across leads, and a column that pushes half
+  the leads up and half down would rank as unimportant while doing most of the work. Computed
+  on up to 2,000 training rows through the uncalibrated explainer twin (D-021), so the figure
+  describes the model that produced the reasons, and the shares sum to 1.0 by construction.
+  Result on the real data: time on website 29.0%, what matters most 17.0%, lead origin 13.3%,
+  occupation 10.4%, specialisation 7.4%, do-not-email 5.3%.
+- **`score_distribution` stores counts and shares per band, and the UI plots the shares.** The
+  test set is not half and half, so plotting counts would draw the lost leads as a mountain
+  and the converted ones as a hill, and the separation - the only thing the figure exists to
+  show - would be invisible. 20 bands; the lowest holds 7 converted against 117 lost, the
+  highest 127 against 6.
+- **`reliability` is the evidence behind `calibration: "none"`.** D-020 declined all three
+  calibrators on out-of-fold Brier. A reader is entitled to see why that was allowed rather
+  than take it on trust, and the curve is the reason: all ten bins are populated and track
+  closely (0.153 promised against 0.151 observed at the low end, 0.953 against 0.937 at the
+  high end), with the worst bin out by 8 points. An empty bin serialises as `null`, never
+  `NaN`, which is not valid JSON and which `json.dumps` emits unquoted.
+
+**Grouped bars, not overlaid ones - a deliberate departure from the page spec.** The spec says
+"two overlaid histograms". Overlaid translucent fills hide the shorter series wherever the two
+meet, and the blend in the overlap is a third colour that means nothing - and the overlap is
+the most interesting part of this particular figure, because it is the band of leads no score
+can settle. Grouped bars with a 2px surface gap keep both series legible at every band and
+keep each colour the colour it was validated as. Recorded here rather than left as a silent
+difference between the spec and the code.
+
+**Every figure carries its numbers as text.** The page spec requires it, and each of the three
+new figures ships an `sr-only` table of its own data underneath. The reliability curve keeps
+equal axes on a 0-1 range, also per spec: an unequal axis would flatter or exaggerate the gap
+from the diagonal, which on a chart about the model's honesty would be its own dishonesty.
+
+**The palette validator could not be run this session** - the `dataviz` skill's `scripts/`
+directory was empty. The two-series pair is the one already validated for `CaptureChart`
+(ΔE 32.5 protan, 40.8 normal vision, chroma floor and 3:1 contrast all passing), and identity
+never rests on colour: both series are named in the legend, in the tooltip and in the table.
+
+**docs/07 was wrong in five places, all verified against the running service before changing a
+word.** The `/model-info` example was three sections and two fields behind. `/health` was
+documented as returning `503` when the model is unusable; no code path returns `503`, because
+the app refuses to start without a model. The error table listed `400 bad_request` for
+malformed JSON; FastAPI raises `RequestValidationError` for an unparseable body and the
+service answers `422`. The same table listed `503 model_unavailable`, for the same reason as
+above. And the `/score/batch` example omitted `lead_origin`, so the documented request would
+have been rejected with `422` - checked by sending it.
+
+**Verified by running:** `ruff check src` clean; **260 Python tests pass**; **58 web tests
+pass** (42 before, 16 added for the three new data rules); `tsc --noEmit` clean; `eslint`
+clean; `next build` compiles and prerenders all five routes; a retrain produced identical
+metrics to four decimal places and a passing gate; `/model-info` serves all three blocks as
+valid JSON through a live server, and `/model` answers `200` with all three section headings
+present in the shipped bundle. **Not verified:** nothing in this session had a browser or a
+DOM test runner, so the three charts have not been looked at rendered - the data rules behind
+them are unit-tested and were additionally run against the real model card, but the pixels
+are unseen.
+
+### D-041 - P1 ships as a repository that runs locally, with no hosted demo
+
+**Date:** 2026-12-13
+**Status:** Accepted, by the owner
+**Closes:** T-604. Takes T-605's demo GIF with it. Unblocks T-704.
+
+**The decision.** There is no public demo URL and there will not be one in P1. The CV links
+the repository. The quickstart in the README is the demo, and CI is what makes it a tested
+claim rather than an invitation.
+
+**Why.** The project had one standing constraint from the owner - *"we keep a project free of
+cost like no paid anything"* - and every remaining host wants a card on file. Hugging Face
+made its Docker SDK PRO-only in July 2026 (D-029). Cloud Run requires a billing account to be
+attached even for usage that stays inside the free tier. Render's free web services sleep and
+its paid tier starts at a card. A 1.2 GB image carrying LightGBM, SHAP and matplotlib is not
+something the remaining free tiers want to run.
+
+So the choice was: attach a card, or make the repository stand on its own. The owner chose the
+repository.
+
+**What this is not.** It is not an engineering gap dressed up as a decision, and the
+difference is checkable:
+
+- the image builds, starts and **scores a lead** on a clean Linux runner on every push;
+- it honours an injected `PORT`, which is the Cloud Run contract - verified in CI with
+  `PORT=8080`, and locally with `PORT=8090` winning over `LEADSCORE_API_PORT=8000`;
+- `.gcloudignore` uploads `models/` while excluding the dataset, the prediction log and every
+  secret - the trap that would have produced a container that builds and dies at startup;
+- `LEADSCORE_CORS_ORIGINS` is documented as the one setting a deploy must change;
+- `deploy/cloudrun/DEPLOY.md` is written against the real single-process image.
+
+Nothing in the code assumes localhost. Pointing it at a host is an afternoon's work the day a
+card exists, and the roadmap says to reopen T-604 then rather than treating it as abandoned.
+
+**What replaces the GIF.** The GIF was specified to record the deployed demo. With no deploy
+it has nothing to record, so the demo is: the README's five-minute quickstart, the model card
+page serving eight sections of real measurements, and the 90-second live demo script in
+`docs/15_CODE_WALKTHROUGH.md` for presenting it in an interview.
+
+**The cost, stated plainly.** A reviewer who will not clone a repository sees nothing. That is
+a real loss and it is the price of the constraint. What it buys: a project with no running
+bill, no key to rotate, no free tier to expire, and nothing that stops working in six months
+while it sits on a CV - which is the failure mode of most portfolio demo links.
+
+**T-701 is now the project's most important open task.** With no hosted demo, the README is
+the demo, and a stranger failing at step three is the worst thing that can happen to it.
+
+### D-042 - The batch path explains once per frame, not once per lead
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Found by:** measuring NFR-2 for the first time, during the doc reconciliation (T-703).
+
+**The bug.** `/score/batch` built its reasons with `service.explainer.reasons(frame.iloc[[index]])`
+inside a list comprehension over the leads - one SHAP call per row. For 1,000 leads that is a
+thousand `TreeExplainer` invocations on one row each, paying the per-call overhead a thousand
+times for arithmetic that batches perfectly.
+
+**Measured against the real model, not estimated:**
+
+| | before | after |
+| --- | ---: | ---: |
+| 1,000 leads through `/score/batch` | **32.46 s** | **4.12 s** |
+| NFR-2's target | 10 s | 10 s |
+| verdict | **fails by 3.2x** | passes |
+
+**The fix.** `Explainer._shap_matrix()` runs one `shap_values` call for the whole transformed
+frame and returns `(rows, features)`; `contributions_frame()` and `reasons_frame()` slice it per
+row. `contributions()` and `reasons()` keep their single-lead signatures and now delegate, so
+nothing that used them changed. `explain_frame()` stopped looping.
+
+**Why this was safe, and how that was checked rather than assumed.** TreeExplainer attributes
+each row independently, so a batch gives identical values to the same rows explained one at a
+time. Two checks:
+
+1. 60 deliberately varied leads were scored through the running API before the change and again
+   after it, and compared on every field - score, probability, grade, and all three reasons
+   including their order. **Zero differences.**
+2. `test_a_batch_explains_each_lead_exactly_as_a_single_call_would` asserts exact equality
+   between `contributions_frame` and per-row `contributions`, and between `reasons_frame` and
+   per-row `reasons`. If that independence ever stops holding, the symptom would be wrong
+   reasons on a batch and right ones on a single score - close to undebuggable from a bug
+   report, which is why it is pinned.
+
+An empty frame is also guarded: it returns `[]` instead of handing SHAP a zero-row matrix,
+because this is the request path and a `ValueError` there would be a 500 on a valid-looking call.
+
+**NFR-7 was measured in the same pass and passes:** `reasons()` costs 36.7 ms for one lead,
+against 33.0 ms for the prediction alone, and 1.94 ms per lead inside a batch. The target is
+100 ms.
+
+**The real lesson is about the docs, not the loop.** NFR-2 was written in Phase 0 with "how it
+is verified: integration test with a 1,000-row fixture" beside it, and no such test was ever
+written. The requirement was in the table for a month, read many times, and false the whole
+time. A target with a verification method named beside it reads as verified - which is exactly
+why T-703 now checks every "how it is verified" cell against something that runs.
 
 ### Next decision
 ---
@@ -1350,6 +1524,62 @@ dashboard ran together locally; `publish_results.py --check` reports no drift; t
 YAML parses. Not verified, and said so in three places: the Docker build and the CI run
 itself.
 
+### 2026-12-13/14 — Closing P1
+
+The owner's decision: **ship it as a repository that runs locally, link it from the CV, skip
+the deploy** (D-041). That reframes what "finished" means, so the closing work was mostly
+making the documents true about a project with no demo URL — and the sweep found a live bug.
+
+**The deploy, dropped on purpose.** T-604 closed as *Dropped*, T-605 with it including the
+demo GIF, which was specified to record a deploy that will not happen. The README's demo
+section now explains the decision in a reviewer's terms rather than apologising for a gap, and
+says what it costs: a reviewer who will not clone a repository sees nothing. What it buys: no
+bill, no key to rotate, no free tier to expire, and nothing that silently stops working while
+the link sits on a CV.
+
+**`LICENSE` added.** MIT. `pyproject.toml` has declared `license = { text = "MIT" }` since
+Phase 1 and the README said "MIT (to be added)" — the file simply never existed, which on a
+public repository means all rights reserved.
+
+**NFR-2 was false, and the sweep is what found it.** Checking every "how it is verified" cell
+in docs/02 against something that actually runs turned up a requirement that had been in the
+table for a month with a verification method named beside it and no such test: 1,000 leads
+took **32.5 s against a 10 s target**, because `/score/batch` ran the SHAP explainer once per
+row. One call per frame: **4.1 s**, byte-identical output across 60 varied leads, pinned by a
+test (D-042). **NFR-3** had the same shape of problem — "`make train` twice, metrics compared"
+with only the *split* actually checked — and now has a real test, verified to be sensitive to
+the seed. **NFR-7** was measured for the first time and passes: 36.7 ms for one lead, 1.94 ms
+per lead in a batch, against a 100 ms target.
+
+**Eight documents reconciled (T-703 closed).** docs/06's model-card contract was invented in
+advance and never matched the file, and claimed an MLflow file store D-017 retired. docs/09
+promised Dependabot or `pip-audit` with neither present — `.github/dependabot.yml` now exists —
+and claimed the model file is read-only in the container when it is copied `--chown` to the
+runtime user. docs/12 listed `--drift` and `--check` one sentence apart when they contradict,
+said "those two secrets" after Kaggle went to one token, and sent the reader to a Streamlit
+dashboard on port 8501. docs/08 cited a deleted test file. docs/13 closed A-5, OQ-11 and
+noted OQ-1's passed deadline. docs/02's FR-9, docs/05's stack table and tree, docs/03's module
+table and docs/01's objectives and user table all still described Streamlit or a dashboard that
+was deleted on 2026-11-27.
+
+**One real front-end fix:** `/`'s `redirect()` ran inside a page component, and with
+`cacheComponents` on, every prefetch of `/` aborted a prerender and logged "Could not validate
+`instant`". Moved into `next.config.ts`, which matches before the filesystem route. Verified on
+a clean dev server: zero occurrences, `/` still 307s to `/rank`.
+
+**Verified by running, not asserted:** `ruff check src tests scripts` clean; **264 Python tests
+pass** (260 before, +4); **58 front-end tests pass**; `tsc --noEmit` clean; `eslint` clean;
+`next build` prerenders all five routes; `scripts/doctor.py` exits 0; `publish_results.py
+--check` reports no drift; the README's own `curl` example re-run against the live API returns
+the documented 87/grade A with the same three reasons; `pip install --dry-run -e ".[dev]"`
+resolves. **Not verified:** the Docker image (no Docker on this machine — CI proves it), the
+new CI jobs themselves (only a real run proves those), and the three model-card charts have
+never been seen rendered, because no browser or DOM runner was available in these sessions.
+
+**What is left, and both belong to the owner:** the `KAGGLE_API_TOKEN` repository secret, and
+**T-701** — one friend running the repo from the README unaided. With no hosted demo, that last
+one is the project's most consequential open task.
+
 ### Next entry
 
-Phase 1 (T-101 → T-107), once OQ-2, OQ-3 and OQ-4 are answered.
+P2. P1 is closed.

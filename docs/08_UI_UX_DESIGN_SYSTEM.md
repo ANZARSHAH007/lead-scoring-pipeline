@@ -7,17 +7,24 @@
 
 When building a page: read `MASTER.md` first, then `design-system/lead-scoring-pipeline/pages/<page>.md` if one exists — the page file overrides the master.
 
-## The honest constraint
+## The honest constraint — lifted 2026-11-27 (D-038)
 
-The demo surface is **Streamlit**, chosen because P1's deliverable is the pipeline and a three-page UI in one file is the cheapest credible way to show it. Streamlit does not accept an arbitrary design system: layout is its own, components are its own, and fighting it with injected CSS produces a brittle page that breaks on upgrade.
+**This section described a constraint that no longer applies, and it is kept because the
+reasoning is the interesting part.** The demo surface was **Streamlit**, chosen because P1's
+deliverable is the pipeline and a three-page UI in one file is the cheapest credible way to
+show it. Streamlit does not accept an arbitrary design system: layout is its own, components
+are its own, and fighting it with injected CSS produces a brittle page that breaks on upgrade.
+So the design system was applied at three levels and no further — theme tokens via
+`.streamlit/config.toml`, composition, and chart styling — and custom component chrome,
+bespoke tables, animation and custom focus rings were deliberately not attempted (OQ-5).
 
-So the design system is applied at three levels, and no further:
+**What is true now.** The surface is the Next.js app in `web/`, so none of those limits bind:
+the tokens are CSS custom properties in `web/app/globals.css`, every component is written
+here, and the charts are Recharts figures reading the same tokens. `.streamlit/config.toml`,
+`dashboard/` and `tests/test_dashboard.py` were all deleted with D-038 and no longer exist.
 
-1. **Theme tokens** — colour, fonts, radius, via `.streamlit/config.toml`. Fully supported.
-2. **Composition** — what sits where, density, hierarchy, reading order, states. Fully under our control.
-3. **Chart styling** — matplotlib/Plotly figures styled from the tokens. Fully under our control.
-
-Deliberately **not** attempted: custom component chrome, bespoke tables, animation, custom focus rings. React arrives in P3; a half-restyled Streamlit would look worse than a clean one. Recorded as OQ-5.
+The colour, chart and accessibility rules below are unchanged and are what the Next.js app was
+built from. Where a section describes Streamlit *mechanics*, read it as history.
 
 ## Tokens in use
 
@@ -37,7 +44,7 @@ Deliberately **not** attempted: custom component chrome, bespoke tables, animati
 | Destructive | `#DC2626` | errors only — never a grade, never a data series |
 | Ring | `#1E40AF` | focus |
 
-**This palette is pinned in `.streamlit/config.toml`, not only in the stylesheet.** A light theme that leaves the text colour to Streamlit inherits it from the viewer's operating system, and on a dark-mode machine the result was near-white text on the near-white background this table specifies (D-035). The three places these values live — this table, `design-system/lead-scoring-pipeline/MASTER.md` and `.streamlit/config.toml` — change together or not at all; `tests/test_dashboard.py` checks the third against the first.
+**The palette is pinned in the app's own stylesheet, and the lesson that put it there stands.** A light theme that leaves the text colour to the host inherits it from the viewer's operating system, and on a dark-mode machine the result was near-white text on the near-white background this table specifies (D-035). The fix then was `.streamlit/config.toml`; the fix now is `web/app/globals.css`, where the tokens are declared explicitly and the base element rules sit inside `@layer base` so an unlayered rule cannot outrank them. The two places these values live — this table and `design-system/lead-scoring-pipeline/MASTER.md` — change together or not at all. **`tests/test_dashboard.py` no longer exists** (D-038); this paragraph cited it as the check until 2026-12-14.
 
 **Typography:** headings **Fira Code**, body **Fira Sans**. The monospaced heading is intentional for a data tool: it signals precision and keeps numeric column headers aligned. All numbers — scores, metrics, probabilities — render in Fira Code with tabular figures so digits line up in a dense column.
 

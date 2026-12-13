@@ -15,7 +15,7 @@ From the owner's P1 design doc and roadmap. Treated as decided; changing one of 
 | C-5 | Three baselines: random, one-rule (time on site), logistic regression |
 | C-6 | LightGBM challenger, Optuna tuning, calibration |
 | C-7 | Grades A = top 20%, B = next 30%, C = the rest |
-| C-8 | Five API endpoints; SQLite prediction log; Streamlit dashboard with three pages |
+| C-8 | Five API endpoints; SQLite prediction log; a three-page front end. ~~Streamlit~~ — the Next.js app in `web/` since D-038; the constraint was three pages over HTTP, and that held |
 | C-9 | Docker Compose, GitHub Actions, CI quality gate, live demo link, README results table |
 | C-10 | Cut order under time pressure: Optuna, then `/feedback`; never the leakage audit, baselines or README |
 | C-11 | Repo name `lead-scoring-pipeline`, **public** from the first commit |
@@ -31,12 +31,12 @@ Each is a decision made to keep moving. If one is wrong, the listed consequence 
 | A-2 | ~~`Last Activity` / `Last Notable Activity` partly encode sales contact~~ — **confirmed 2026-11-17** | they do: `SMS Sent` (62.9% / 69.4%) and `Unreachable` (68.8%) are company actions. Both columns excluded; the variant is reported as a labelled comparison (D-016) |
 | A-3 | Website-behaviour columns are the strongest admissible signals | if not, the one-rule baseline is weak and the model's lift over it looks larger than it is; error analysis (T-406) catches this |
 | A-4 | ~~LightGBM will beat logistic regression~~ — **confirmed 2026-11-17, narrowly** | untuned it won by +0.004 (inside fold noise); tuned, by **+0.015** (above it). The margin is real but small, so Phase 4 decides on calibration and Capture@20% too, not ROC-AUC alone |
-| A-5 | Calibration will be needed (boosted trees are usually overconfident) | if the reliability curve is already diagonal, skip `CalibratedClassifierCV` and record that it was not needed |
+| A-5 | ~~Calibration will be needed (boosted trees are usually overconfident)~~ — **wrong, measured 2026-11-18** | it was not needed. Three calibrators were fitted out-of-fold and none improved Brier (sigmoid and isotonic both scored worse), so nothing is wrapped and the card records `method: "none"` (D-020). The fallback written here is exactly what happened: the reliability curve was near-diagonal already, and the card now carries it as the evidence — ten bins, promised against observed, worst bin out by 8 points |
 | A-6 | 9,240 rows train in seconds on a laptop CPU | if tuning is slow, cut the Optuna budget (it is already first on the cut list) |
 | A-7 | A free tier can host the image within 2 GB RAM | drop SHAP from the serving path and precompute reasons, or move to Render; decided at Phase 6 |
 | A-8 | SQLite is sufficient for demo traffic | the log is isolated behind `store.py`; swapping it is a one-file change |
 | A-9 | No PII in P1, so `input_json` can be stored whole | the controls in doc 09 for the carry-over case are applied immediately |
-| A-10 | Streamlit is acceptable for the demo surface | see OQ-5 |
+| A-10 | ~~Streamlit is acceptable for the demo surface~~ — **withdrawn 2026-11-27** | it was acceptable and it shipped; the owner then wanted the production shape, so OQ-14 replaced it with Next.js (D-038). Nothing in `src/` changed, which is the evidence that the surface was never load-bearing |
 | A-11 | The owner has a Kaggle account and can generate an API token | CI cannot retrain on `main`; the gate then runs on the fixture only and the real run stays local |
 | A-12 | ~~University exams will consume some sessions~~ — **resolved 2026-11-13: mid-terms are done, the owner is free until finals** | capacity is now 3–4 h a day. **Finals start 2027-01-01**, so the free window ends around 2026-12-20 once revision time is allowed for |
 
@@ -47,7 +47,7 @@ Ordered by what blocks soonest. **OQ-2, OQ-3 and OQ-4 block Phase 1 and need an 
 ### OQ-1 — Real-estate theme decision, due 2026-11-25
 Does P1 stay on the X Education dataset, or re-theme to property inquiries?
 **Current plan:** P1 stays on X Education **either way** — the re-theme is a carry-over (new `config.py`, `schema.py`, API fields), not a rewrite. No action needed now; noted so the Phase-5 timing is not a surprise.
-**Blocks:** nothing in P1. **Owner decision due:** 2026-11-25.
+**Blocks:** nothing in P1. **Owner decision was due 2026-11-25 and was never recorded.** P1 closed on X Education on 2026-12-13, so the question is moot for this project and carries forward to P2 unanswered. Noted rather than quietly deleted: the date passed, nothing broke, because this was correctly scoped as a non-blocker.
 
 ### OQ-2 — ~~Dependency manager~~ **RESOLVED 2026-11-13: `pip` + `venv`**
 `uv` is in the P1 design doc but **is not installed on this machine** (`uv: command not found`). Installing it is a machine-wide change, which needs your approval.
@@ -69,6 +69,7 @@ Installed: **3.11.9** (Microsoft Store build). The design doc assumed 3.12.
 Streamlit gives a three-page UI in one file but cannot carry the generated design system beyond theme tokens (doc 08).
 **Options:** (a) keep Streamlit, apply tokens via `.streamlit/config.toml`, accept its look — cheapest, and P1 is a pipeline; (b) a small static HTML + Tailwind page against the API — full design control, roughly one extra session; (c) defer the polished UI to P3, where React is on the roadmap anyway.
 **Answer 2026-11-19:** Streamlit, with the design-system tokens applied as CSS in `dashboard/app.py` rather than fought over. The deliberate consequence is that the demo looks like Streamlit; P1 is a pipeline and the dashboard exists to demonstrate it. The logic that could be wrong lives in `dashboard/client.py` with 37 tests, so choosing a cheaper surface cost nothing in correctness.
+**Superseded 2026-11-27 by OQ-14 (D-038).** Option (c) is effectively what happened, eight months early: the polished UI arrived in P1 rather than P3. `dashboard/` was deleted. The 37 tests that justified the cheap surface are the reason it could be: the logic they covered was in `client.py`, not in the page, so replacing the page replaced nothing that was tested.
 
 ### OQ-6 — Timezone for displayed timestamps?
 Storage is UTC, settled. Display is not: the owner is in **UTC+5**.
@@ -100,7 +101,7 @@ It needs the Kaggle token as a repo secret (A-11), in a **public** repo. GitHub 
 
 ### OQ-11 — How is the GitHub repo created? `gh` is not installed.
 **Options:** (a) create it in the browser, then `git remote add` — no install; (b) install the GitHub CLI.
-**Still owner action.** The local repo is initialised and committed (`872d629`); create `lead-scoring-pipeline` as a **public** repo on GitHub, then `git remote add origin <url>` and `git push -u origin main`.
+**RESOLVED — option (a), and it was done.** `ANZARSHAH007/lead-scoring-pipeline` is public, `origin` points at it, and `git ls-remote` shows `refs/heads/main` at the same commit as local `HEAD`. T-702 swept all 13 commits for the dataset, models, databases and secrets and found none. This entry read "Still owner action" until 2026-12-09, long after the CI badge in the README was already pointing at the remote.
 
 ### OQ-13 — ~~Should the prediction log enforce its own `CHECK` constraints?~~ **RESOLVED 2026-11-21: yes, with the write wrapped**
 docs/06 was written with four `CHECK` constraints (`score` 0–100, `probability` 0–1, `grade`
@@ -139,7 +140,16 @@ client is upside rather than risk, because the thing it talks to is already buil
 **Blocks:** nothing. **Revisit:** after T-604.
 
 ### OQ-12 — Who is the "friend" for the T-701 README run-through?
-The Phase-1 gate in the roadmap requires someone else to run the repo unaided. Needs a real person named before 2026-11-29. **Owner action.**
+The roadmap requires someone else to run the repo unaided. Needs a real person named. **Owner
+action, and since D-041 it is the most consequential one left.**
+
+With no hosted demo, the README *is* the demo. A reviewer's entire experience of this project
+is: clone, read, run. CI covers the machine half — a clean Linux runner installs from the
+lockfile, runs 264 Python tests and 58 front-end tests, builds the image, starts it and scores
+a lead through it on every push — so "it works somewhere that is not the author's laptop" is
+tested. What CI cannot test is the human half: whether the Kaggle download step is followable,
+whether Node is obvious as a prerequisite, and whether the instructions are in the order a
+stranger needs them. One person, twenty minutes, and every stumble becomes a README fix.
 
 ## How this doc is used
 

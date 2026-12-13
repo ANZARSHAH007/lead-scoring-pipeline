@@ -1,8 +1,12 @@
-# Two services from one image (task T-602).
+# One service from one image (task T-602, simplified by D-038).
 #
-# One service: the API. The browser front end in web/ is a separate Node app with its own
-# waits for the API's healthcheck rather than starting beside it and showing "service not
-# responding" for the first ten seconds.
+# The API, and only the API. The browser front end in web/ is a separate Node app with its
+# own build and its own port, and it is a client of this service over HTTP - which is why it
+# is not in this file. The Streamlit dashboard that used to be the second service here was
+# deleted with D-038.
+#
+# This header described "two services" and carried a half-finished sentence until
+# 2026-12-13.
 #
 # NOT RUN LOCALLY: Docker is not installed on the owner's machine (docs/13, OQ-3). CI builds
 # the image and polls /health inside it, which is what proves this file.

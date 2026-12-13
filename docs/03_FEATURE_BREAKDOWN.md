@@ -14,7 +14,7 @@ The pipeline is six modules plus two surfaces. Each row below is a unit of work 
 | M6 | Explanation | `src/leadscore/explain.py` | model + one row | 3 reasons in plain English | M1, M3 |
 | S1 | API | `src/leadscore/api/` | JSON request | score, grade, reasons | M1, M3, M6, M7 |
 | M7 | Prediction log | `src/leadscore/api/store.py` | score event, feedback event | SQLite rows | M1 |
-| S2 | Dashboard | `dashboard/app.py` | CSV upload or form | ranked table, single score, model card | S1 over HTTP |
+| S2 | Front end | `web/` (Next.js) | CSV upload or form | ranked table, single score, model card | S1 over HTTP |
 
 ## M1 — Config
 
@@ -91,9 +91,16 @@ Sub-features: write one row per scored lead (timestamp, model version, input JSO
 
 Five endpoints, specified in doc 07. Behaviour requirements: model and explainer loaded once in the lifespan hook; Pydantic validation at the boundary; unknown category tolerated, negative number rejected with 422, oversized batch rejected with 413; every response carries `model_version`; errors are JSON, never an HTML traceback.
 
-## S2 — Dashboard
+## S2 — Front end
 
-Three pages, specified in doc 04 and styled per doc 08. It is a demo surface over the API, so it holds no model logic and no business rules — grade bands and metrics are read from `/model-info`.
+Three pages plus a redirect from `/`, specified in doc 04 and styled per doc 08. It is a demo
+surface over the API, so it holds no model logic and no business rules — grade bands, metrics
+and every figure are read from `/model-info`.
+
+Built as a Next.js app in `web/` (D-038). This section said `dashboard/app.py` and *Streamlit*
+until 2026-12-14; that dashboard existed until 2026-11-27 and was then deleted. The
+specification did not change with the technology, which is the point: three pages, HTTP only,
+no model in the client.
 
 ## Build order and dependencies
 
@@ -114,6 +121,6 @@ If the 2026-11-29 date is at risk, drop in this order and record it in doc 14:
 1. Optuna tuning → sensible LightGBM defaults.
 2. `/feedback` endpoint and its table.
 3. The lift/gain decile table (keep Capture@20%).
-4. The "Try one lead" dashboard page (keep Rank leads and Model card).
+4. The "Try one lead" page (keep Rank leads and Model card).
 
 Never cut: the leakage audit, the three baselines, the calibration check, the README results table.

@@ -22,7 +22,7 @@ flowchart TB
         T6 --> S1[FastAPI<br/>loads model once at startup]
         S1 --> S2[explain.py<br/>SHAP to 3 reasons]
         S1 --> S3[(SQLite<br/>prediction log)]
-        S4[Streamlit dashboard] -->|HTTP| S1
+        S4[Next.js front end] -->|HTTP| S1
         S5[CRM / any client] -->|HTTP| S1
     end
     S3 -.->|/feedback outcomes become training rows| T1
@@ -48,7 +48,7 @@ Every choice is justified against this project, not against popularity. Alternat
 | Experiment tracking | **MLflow**, local SQLite (`sqlite:///mlflow.db`) | compares runs without a server or an account | local only; the plain file store was retired in MLflow 3.18, so a DB backend is the supported local path |
 | API | **FastAPI + Pydantic v2 + Uvicorn** | typed request validation and a free `/docs` page, which is half the demo | — |
 | Prediction log | **SQLite** | zero setup, one file, enough for a demo's volume | single writer; becomes Postgres in the capstone |
-| Dashboard | **Streamlit** | a usable three-page UI in one file, and P1's point is the pipeline | little design control — see doc 08 and OQ-5 |
+| Front end | **Next.js 16 + React 19** (`web/`) | the production shape: routes, a build step, a typed API client and a deployable artifact. A Streamlit dashboard held this role until 2026-11-27 and was deleted with D-038 | a second toolchain (Node) and a second test suite; the pipeline is unaffected, because the front end is only an HTTP client |
 | Tests / lint | **pytest + ruff** | standard, fast, and what CI runs | — |
 | Packaging | **Docker + Docker Compose** | the same image runs locally, in CI and in production | Docker not installed yet; OQ-3 |
 | CI | **GitHub Actions** | free for a public repo; the quality gate needs somewhere to run | — |
@@ -99,7 +99,10 @@ lead-scoring-pipeline/
 │       ├── main.py              FastAPI app, lifespan model load      [Phase 5]
 │       ├── schemas.py           Pydantic request/response models      [Phase 5]
 │       └── store.py             SQLite prediction log                 [Phase 5]
-├── dashboard/app.py             Streamlit, calls the API              [Phase 6]
+├── web/                         Next.js front end, calls the API      [Phase 6]
+│   ├── app/                     four routes: /, /rank, /try, /model
+│   ├── components/              charts and shared UI
+│   └── lib/                     typed API client, CSV parsing, labels
 ├── models/                      model.joblib + model_card.json — git-ignored
 ├── tests/
 │   ├── test_config.py                                                 [Phase 1]

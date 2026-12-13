@@ -8,7 +8,7 @@ Written in advance of Phase 6, and revised on 2026-11-19 once the files existed.
 | --- | --- | --- | --- | --- |
 | Local dev | the laptop | build and train | real `Leads.csv` in `data/raw/` | trained locally by `make train` |
 | CI | GitHub Actions runner | lint, test, build, gate | 200-row fixture; the real CSV only on `main` | fixture model; a real one on `main` |
-| Demo (production) | **Google Cloud Run** (Mumbai, `asia-south1`) · alt. Render | the public demo URL | none — the image carries no dataset | baked into the image at build time |
+| Demo | **not deployed (D-041)** — the written target was Google Cloud Run, Mumbai `asia-south1` | a reviewer runs it locally from the README; CI proves the container serves on a clean Linux runner | none — the image carries no dataset | baked into the image at build time |
 
 There is no staging environment, and that is deliberate: the deployable is a stateless container with an immutable model, so "staging" would differ from production only by URL. The capstone, which writes to real systems, gets one.
 
@@ -44,39 +44,61 @@ One image, two entrypoints — the API and the dashboard are the same code and t
 - `HEALTHCHECK` hitting `/health`
 - target: image < 1.5 GB (NFR-5); LightGBM, SHAP and matplotlib are the weight — no notebook dependencies in the image
 
-**[written]** `docker-compose.yml`: two services from the one image (`api` on 8000, `dashboard` on 8501), the dashboard gated on the API's `service_healthy` condition, and the prediction database on a named volume so a restart does not discard it. The dashboard reaches the API by service name (`http://api:8000`), not localhost.
+**[written]** `docker-compose.yml`: one service from the one image (`api` on 8000), with the prediction database on a named volume so a restart does not discard what was scored, and a `HEALTHCHECK` that polls `/health`. It described two services, the second being a Streamlit dashboard, until 2026-12-13.
 
-**A third mode exists for Spaces.** `docker/entrypoint.sh` takes `api`, `dashboard` or `both`; `both` starts Uvicorn on loopback, waits for `/health` to answer, then starts Streamlit in the foreground. Hugging Face runs one container, which is the only reason that mode exists.
+**`docker/entrypoint.sh` takes one mode, `api`, and honours `$PORT` first.** It used to take `api`, `dashboard` or `both`, because the image once carried Streamlit as well (D-038). An unrecognised mode now exits 2 with a message rather than being ignored. `$PORT` precedence is the Cloud Run contract and is checked in CI, which starts the image with `PORT=8080` injected and polls `8080` - and it is verified locally too: with `PORT=8090` and `LEADSCORE_API_PORT=8000` both set, the API answers on 8090.
 
-## Local run
+## Local run — the supported path
+
+Since D-041 this is not the fallback, it is the deliverable. Two processes, two terminals.
 
 ```bash
 # first time
-cp .env.example .env.local      # then fill in nothing — defaults are fine locally
+cp .env.example .env.local      # then fill in nothing - the defaults are right locally
 make install                    # dependency install
-# download Leads.csv to data/raw/ (steps in the README)
-make train                      # writes models/model.joblib + model_card.json
+# download Leads.csv to data/raw/ (steps in data/raw/README.md)
+make train                      # writes models/model.joblib + models/model_card.json
 
-# run both services
-docker compose up
-# API       http://localhost:8000/docs
-# Dashboard http://localhost:8501
+# terminal 1 - the API
+make serve                      # http://localhost:8000/docs
+
+# terminal 2 - the browser front end
+cd web && npm install && npm run dev   # http://localhost:3000
 ```
 
-Without Docker (current state of this machine — see OQ-3): `make serve` runs Uvicorn and `make dashboard` runs Streamlit, in two terminals. The Makefile provides both paths so a missing Docker install does not block Phases 1–5.
+The front end is a separate Node app and a client of the API over HTTP, which is why it is
+not in `docker-compose.yml` and not in the image. If the API is not up it shows a
+"service not responding" screen with a retry button rather than a traceback.
+
+With Docker, `docker compose up` serves the API alone on 8000; run the front end with npm
+beside it. Docker is not installed on the owner's machine (OQ-3), so CI is what proves the
+image (D-028). This section told the reader to open a Streamlit dashboard on port 8501 until
+2026-12-13, nine days after `dashboard/` was deleted.
 
 ## CI/CD
 
 **[written]** `.github/workflows/ci.yml` — in the repo, never executed; the first push is what makes it real. Two jobs:
 
 - **`check`, every push and pull request, no secrets:** install from `requirements.lock` → `scripts/doctor.py` → `ruff` → `pytest` (synthetic fixture only, no dataset needed) → train a throwaway fixture model so the image has one → `docker build` → start the container, poll `/health`, **score a lead through it**, and warn if the image exceeds the 1.5 GB target (NFR-5)
-- **`model`, pushes to `main` only:** download the dataset with `KAGGLE_API_TOKEN` → `scripts/check_data.py` → `python -m leadscore.train` → `publish_results.py --drift` (the retrained numbers against the published ones, with a documented tolerance — not `--check`, which compares a dated version string, D-033), which opens the test set once and runs the quality gate → `publish_results.py --check` so a stale README fails the build → upload the model, its card and report 04 as artifacts for 30 days
+- **`model`, pushes to `main` only:** download the dataset with `KAGGLE_API_TOKEN` → `scripts/check_data.py` → `python -m leadscore.train`, which opens the test set once and runs the quality gate → `publish_results.py --drift`: the retrained numbers against the published ones with a documented tolerance, and the test-set fingerprint held to an exact match → upload the model, its card and report 04 as artifacts for 30 days, on `always()` so the card survives the run where something disagreed
 
-**The owner must add those two secrets** (Settings → Secrets and variables → Actions). Until then the `model` job fails with a message naming them, which is deliberate: skipping silently would make a green tick mean less than it appears to (OQ-10).
+  **Not `--check`.** This line listed both, one sentence apart, and the two contradict: `--check` compares the README block byte-for-byte including a date-stamped `model_version`, so a run that retrains today can never match a README committed yesterday. That is exactly how CI run #3 failed while saying nothing about the model (D-033). `--check` is the right tool locally, before a commit; `--drift` is the right tool in CI, after a retrain. The job runs `--drift` only — verified against the workflow, which has one `publish_results` step.
+
+**The owner must add that one secret** — `KAGGLE_API_TOKEN` (Settings → Secrets and variables → Actions). It was two, `KAGGLE_USERNAME` and `KAGGLE_KEY`, until Kaggle replaced them with a single `KGAT_...` token in 2026 (D-030); this sentence still said "those two secrets" until 2026-12-14. **It is still unset**, so the `model` job ends red on every push to `main` while `check` and `web` stay green. That is deliberate: skipping silently would make a green tick mean less than it appears to (OQ-10).
 
 Deployment stays **manual** in P1. A push that passes CI does not ship a model; a human looks at the gate's numbers and the reliability curve and then deploys. Automatic model promotion needs monitoring that P1 does not have, and pretending otherwise would be the kind of shortcut the roadmap exists to avoid.
 
 ## Deploying the demo
+
+**[not done, and that is the decision — D-041, 2026-12-13.]** P1 ships as a repository that
+runs locally. Every host that will run this container wants a card on file, and the project's
+constraint was zero cost. The steps below are complete and were written to be followed; what
+is missing is a billing account, not an instruction.
+
+Everything that makes a deploy possible is in place and tested: the image builds and serves on
+a clean Linux runner on every push, it honours an injected `PORT`, `.gcloudignore` uploads
+`models/` while excluding the dataset, and `LEADSCORE_CORS_ORIGINS` is the one setting a
+deploy has to change. Pointing it at a host is an afternoon, whenever a card exists.
 
 **[planned]** **Google Cloud Run**, built by Cloud Build so no local Docker is needed. Full step-by-step in `deploy/cloudrun/DEPLOY.md`. Hugging Face Spaces was the plan until 2026-11-19, when its Docker SDK turned out to need a PRO subscription (D-029); that guide is kept and marked superseded.
 
@@ -135,7 +157,9 @@ What is missing and known: no alerting, no error aggregation, no dashboard of dr
 - [ ] README results table matches the card
 - [ ] image builds, runs as non-root, `/health` returns the expected version
 - [ ] the image's **runtime libraries** are present, not just its Python packages — LightGBM needs `libgomp1` on Debian, and a missing one of these builds cleanly and fails at import (D-032). CI's `Imports work inside the image` step is what checks this
-- [ ] demo URL live; cold-start caveat noted beside the link
+- [ ] ~~demo URL live; cold-start caveat noted beside the link~~ — dropped with D-041. In its
+      place: **the quickstart in the README works from a cold clone**, and CI's container
+      steps are green on the commit being released
 - [ ] no dataset, model, DB or secret in git history (T-702)
 - [ ] docs 01–14 reconciled with what shipped (T-703)
 - [ ] roadmap statuses honest — nothing marked `Done (verified)` that was not run

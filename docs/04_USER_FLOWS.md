@@ -3,7 +3,7 @@
 > **Note, 2026-11-27 (D-038):** where this document says *Streamlit*, the surface is now the Next.js app in `web/`. The flows, states, colours and rules below are unchanged and were what the new front end was built from — only the technology named is different. Sections that describe Streamlit mechanics specifically are stale and marked as such in docs/11.
 
 
-Two kinds of flow: **pipeline flows** (what the system does, no human watching) and **surface flows** (the three dashboard journeys). Exceptional paths are listed with each.
+Two kinds of flow: **pipeline flows** (what the system does, no human watching) and **surface flows** (the three front-end journeys). Exceptional paths are listed with each.
 
 ## Pipeline flow 1 — Train a model
 
@@ -65,7 +65,7 @@ Retraining is never automatic in P1. The loop exists so the capstone can close i
 
 **The landing state shows the model before it asks for anything (D-036):** four KPI cards and the baseline comparison chart, both read from `/model-info`. The uploader sits below them. A first screen made entirely of instructions tells a visitor nothing about the model they are being asked to trust, and this is the screen a demo link opens on.
 
-1. Rep opens the dashboard, lands on **Rank leads**.
+1. Rep opens the app at `/`, which redirects to **Rank leads** at `/rank`.
 2. Empty state explains what to upload and offers a sample CSV.
 3. Rep uploads a CSV.
 4. Client-side check: required columns present, row count ≤ batch limit. Missing column → inline error naming it, nothing sent.

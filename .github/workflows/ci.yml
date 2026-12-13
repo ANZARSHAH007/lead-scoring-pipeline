@@ -1,11 +1,18 @@
 # Continuous integration (task T-603).
 #
-# Two jobs, and the split matters:
+# Three jobs, and the split matters:
 #
 #   check  - runs on every push and pull request. No dataset, no secrets, no Kaggle token.
 #            Lint, the full test suite on the synthetic fixture, a Docker build, and a poll
-#            of /health inside the running container. This is also what proves the Dockerfile,
-#            because Docker is not installed on the owner's machine (docs/13, OQ-3).
+#            of /health inside the running container, twice: once on the default port and
+#            once with `PORT` injected, which is the contract Cloud Run holds the image to.
+#            This is also what proves the Dockerfile, because Docker is not installed on the
+#            owner's machine (docs/13, OQ-3).
+#
+#   web    - the browser front end. `npm ci`, eslint, `tsc --noEmit`, the Vitest suite and a
+#            production build. It ran on nothing but the owner's machine until 2026-12-09,
+#            which meant a type error or a broken build reached `main` unnoticed - exactly
+#            the state the Python half has been protected from since T-603.
 #
 #   model  - `main` only. Downloads the real dataset with the owner's Kaggle token, retrains,
 #            and lets the quality gate decide. A failing gate fails the build: that is the
@@ -31,6 +38,7 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.11"
+  NODE_VERSION: "22"
 
 jobs:
   check:
@@ -162,6 +170,34 @@ jobs:
           print('model_version:', body['model_version'])
           "
 
+      # Cloud Run assigns a port and injects it as `PORT`. An image that ignores it binds to
+      # the wrong port and is killed for failing its health check, with nothing in the logs
+      # to say why - which is a deploy failure that costs an afternoon and is free to catch
+      # here. `entrypoint.sh` reads `$PORT` first; this is the test that it keeps doing so.
+      - name: The image honours an injected PORT, as Cloud Run requires
+        run: |
+          docker run -d --name leadscore-port -e PORT=8080 -p 8080:8080 leadscore:ci
+          for attempt in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/health > /tmp/health-8080.json; then
+              echo "answered on the injected port after ${attempt}s:"
+              cat /tmp/health-8080.json
+              break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' leadscore-port)" != "true" ]; then
+              CODE=$(docker inspect -f '{{.State.ExitCode}}' leadscore-port)
+              echo "::error::the container exited with code ${CODE} after ${attempt}s"
+              docker logs leadscore-port
+              exit 1
+            fi
+            if [ "${attempt}" -eq 45 ]; then
+              echo "::error::PORT=8080 was injected and nothing answered on 8080 within 45s"
+              docker logs leadscore-port
+              exit 1
+            fi
+            sleep 1
+          done
+          docker rm -f leadscore-port
+
       - name: Score a lead through the running container
         run: |
           curl -fsS -X POST http://127.0.0.1:8000/score \
@@ -189,6 +225,48 @@ jobs:
       - name: Stop the container
         if: always()
         run: docker rm -f leadscore-ci || true
+
+  web:
+    name: front end - lint, types, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # `npm ci`, never `npm install`: it installs the lockfile exactly and fails if
+      # package.json and the lockfile disagree, which is the same reason requirements.lock
+      # exists for the Python half (D-019).
+      - name: Install from the lockfile
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      # The build type-checks too, but a dedicated step names a type error as a type error
+      # instead of burying it in build output.
+      - name: Types
+        run: npx tsc --noEmit
+
+      - name: Tests
+        run: npm test
+
+      # The real check. A Next.js app can pass lint and types and still fail to build - a
+      # client component importing a server-only module, for one - and the build is what a
+      # deploy runs. No API is reachable here, which is deliberate: every page must prerender
+      # without one, because the pages fetch on the client and handle a dead service as a
+      # state (CLAUDE.md rule 4).
+      - name: Production build
+        run: npm run build
 
   model:
     name: retrain and gate (main only)

@@ -11,7 +11,16 @@ import { describe, expect, it } from "vitest";
 
 import { captureRows } from "./CaptureChart";
 import { gainRows, markAt20 } from "./GainChart";
-import type { GainPoint, ModelInfo } from "@/lib/api";
+import { importanceRows } from "./ImportanceChart";
+import { reliabilityRows, widestGap } from "./ReliabilityChart";
+import { shareAtOrAbove, spreadRows } from "./ScoreSpread";
+import type {
+  GainPoint,
+  ImportantColumn,
+  ModelInfo,
+  ReliabilityPoint,
+  ScoreBand,
+} from "@/lib/api";
 
 function info(overrides: Partial<ModelInfo> = {}): ModelInfo {
   return {
@@ -32,10 +41,52 @@ function info(overrides: Partial<ModelInfo> = {}): ModelInfo {
       logistic_regression: { roc_auc: 0.85, capture_at_20: 0.426 },
     },
     gain_curve: [],
+    reliability: [],
+    score_distribution: [],
+    feature_importance: null,
     grade_bands: { A: { min_score: 76 }, B: { min_score: 26 }, C: { min_score: 0 } },
     limits: [],
     ...overrides,
   };
+}
+
+/** Reliability bins of width 0.1, from [promised, observed, leads] triples. An entry whose
+ *  promised or observed value is null is an empty bin, which the API really does send. */
+function bins(
+  entries: Array<[number | null, number | null, number]>,
+): ReliabilityPoint[] {
+  return entries.map(([mean_predicted, observed_rate, leads], index) => ({
+    bin_low: index / 10,
+    bin_high: (index + 1) / 10,
+    leads,
+    mean_predicted,
+    observed_rate,
+  }));
+}
+
+/** Score bands of width 50, from [converted, lost] counts, shares worked out across them. */
+function bands(counts: Array<[number, number]>): ScoreBand[] {
+  const convertedTotal = counts.reduce((sum, [converted]) => sum + converted, 0);
+  const lostTotal = counts.reduce((sum, [, lost]) => sum + lost, 0);
+  return counts.map(([converted, lost], index) => ({
+    score_low: index * 50,
+    score_high: index * 50 + 50,
+    converted,
+    lost,
+    converted_share: convertedTotal ? converted / convertedTotal : 0,
+    lost_share: lostTotal ? lost / lostTotal : 0,
+  }));
+}
+
+/** Importance rows from [column, share] pairs, ranked in the order given. */
+function columns(pairs: Array<[string, number]>): ImportantColumn[] {
+  return pairs.map(([column, share], index) => ({
+    column,
+    label: `label for ${column}`,
+    mean_abs_shap: share,
+    share,
+    rank: index + 1,
+  }));
 }
 
 /** Deciles of 100 leads each, reaching the given cumulative shares. */
@@ -160,5 +211,121 @@ describe("gainRows", () => {
     const points = curve([0.25, 0.45, 0.6]);
     const rows = gainRows(info({ gain_curve: [points[2], points[0], points[1]] }));
     expect(rows.map((row) => row.reached)).toEqual([0, 0.25, 0.45, 0.6]);
+  });
+});
+
+describe("reliabilityRows", () => {
+  it("drops a bin no lead landed in rather than plotting it at zero", () => {
+    const rows = reliabilityRows(
+      info({ reliability: bins([[0.05, 0.06, 400], [null, null, 0], [0.25, 0.3, 200]]) }),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.promised)).toEqual([0.05, 0.25]);
+  });
+
+  it("drops a bin whose observed rate is missing even when it has leads", () => {
+    // A measured promise with no measured outcome is half a point, and half a point on this
+    // chart is a claim about the model's honesty that nobody measured.
+    const rows = reliabilityRows(info({ reliability: bins([[0.4, null, 120]]) }));
+    expect(rows).toEqual([]);
+  });
+
+  it("sorts by bin, lowest score first, whatever order the API sent", () => {
+    const sent = bins([[0.05, 0.06, 10], [0.15, 0.2, 10], [0.25, 0.4, 10]]).reverse();
+    const rows = reliabilityRows(info({ reliability: sent }));
+    expect(rows.map((row) => row.bin_low)).toEqual([0, 0.1, 0.2]);
+  });
+
+  it("puts the honest reference exactly on the promise, so the diagonal is the promise", () => {
+    const rows = reliabilityRows(info({ reliability: bins([[0.45, 0.2, 50]]) }));
+    expect(rows[0].perfect).toBe(rows[0].promised);
+    expect(rows[0].perfect).not.toBe(rows[0].observed);
+  });
+
+  it("returns nothing when the card carries no reliability table", () => {
+    expect(reliabilityRows(info())).toEqual([]);
+  });
+});
+
+describe("widestGap", () => {
+  it("finds the bin furthest from its promise, in either direction", () => {
+    const rows = reliabilityRows(
+      info({ reliability: bins([[0.1, 0.12, 10], [0.5, 0.2, 10], [0.9, 0.95, 10]]) }),
+    );
+    // The middle bin is out by 30 points; over-promising and under-promising both count.
+    expect(widestGap(rows)?.promised).toBe(0.5);
+  });
+
+  it("is null for an empty curve rather than throwing", () => {
+    expect(widestGap([])).toBeNull();
+  });
+});
+
+describe("spreadRows", () => {
+  it("keeps the counts alongside the shares, so the tooltip can state real numbers", () => {
+    const rows = spreadRows(info({ score_distribution: bands([[2, 98], [98, 2]]) }));
+    expect(rows[0].converted_count).toBe(2);
+    expect(rows[0].lost_count).toBe(98);
+    expect(rows[0].converted).toBeCloseTo(0.02, 6);
+    expect(rows[0].lost).toBeCloseTo(0.98, 6);
+  });
+
+  it("sorts by score, lowest band first", () => {
+    const sent = bands([[1, 9], [9, 1]]).reverse();
+    const rows = spreadRows(info({ score_distribution: sent }));
+    expect(rows.map((row) => row.score_low)).toEqual([0, 50]);
+  });
+
+  it("returns nothing when the card carries no distribution", () => {
+    expect(spreadRows(info())).toEqual([]);
+  });
+});
+
+describe("shareAtOrAbove", () => {
+  it("adds up the bands at or above a score, for each outcome separately", () => {
+    const rows = spreadRows(info({ score_distribution: bands([[2, 98], [98, 2]]) }));
+    const top = shareAtOrAbove(rows, 50);
+    expect(top.converted).toBeCloseTo(0.98, 6);
+    expect(top.lost).toBeCloseTo(0.02, 6);
+  });
+
+  it("counts no band when the cut-off is above every band", () => {
+    const rows = spreadRows(info({ score_distribution: bands([[2, 98], [98, 2]]) }));
+    expect(shareAtOrAbove(rows, 200)).toEqual({ converted: 0, lost: 0 });
+  });
+});
+
+describe("importanceRows", () => {
+  it("sorts by share even when the API sends them out of order", () => {
+    const sent = columns([["a", 0.1], ["b", 0.4], ["c", 0.25]]);
+    const rows = importanceRows(info({ feature_importance: { method: "m", fitted_on: "f", columns: sent } }));
+    expect(rows.map((row) => row.column)).toEqual(["b", "c", "a"]);
+  });
+
+  it("shows at most ten, which is what the page spec asks for", () => {
+    const many = columns(
+      Array.from({ length: 14 }, (_, index) => [`col-${index}`, (14 - index) / 100] as [string, number]),
+    );
+    const rows = importanceRows(info({ feature_importance: { method: "m", fitted_on: "f", columns: many } }));
+    expect(rows).toHaveLength(10);
+    expect(rows[0].column).toBe("col-0");
+  });
+
+  it("falls back to the raw column name rather than drawing a nameless bar", () => {
+    const rows = importanceRows(
+      info({
+        feature_importance: {
+          method: "m",
+          fitted_on: "f",
+          columns: [{ column: "Lead Origin", label: "", mean_abs_shap: 0.2, share: 0.2, rank: 1 }],
+        },
+      }),
+    );
+    expect(rows[0].label).toBe("Lead Origin");
+  });
+
+  it("returns nothing when the card carries no importance block", () => {
+    // Cards written before D-039 have none. The section disappears; it does not draw empty.
+    expect(importanceRows(info())).toEqual([]);
   });
 });

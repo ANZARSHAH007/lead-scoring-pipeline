@@ -13,6 +13,9 @@ import {
 import { Band, GradeChip, ServiceDown, Skeleton, StatTile } from "@/components/ui";
 import { CaptureChart } from "@/components/CaptureChart";
 import { GainChart } from "@/components/GainChart";
+import { ImportanceChart } from "@/components/ImportanceChart";
+import { ReliabilityChart } from "@/components/ReliabilityChart";
+import { ScoreSpread } from "@/components/ScoreSpread";
 
 /* Order is `design-system/.../pages/model-card.md`'s, and the reasoning there is the point:
    a sceptic's first question is "compared to what?", so the baselines come before any
@@ -205,13 +208,11 @@ export default function ModelCardPage() {
         much accuracy those columns fake.
       </p>
 
-      <div className="mt-6 space-y-6">
+      <div className="mt-6">
         <CaptureChart info={info} />
-        {/* The cumulative gain curve, section 4 of the page spec. It could not be drawn until
-            the API exposed the card's decile table (D-039). */}
-        <GainChart info={info} />
       </div>
 
+      {/* 3. The reliability curve, because "does 70 mean 70%?" is the second question. */}
       <Band>How honest the percentages are</Band>
       <p className="max-w-[70ch] text-sm text-muted-fg">
         A score of 76 is meant to mean roughly a 76% chance of converting, not just &ldquo;high&rdquo;.{" "}
@@ -234,6 +235,25 @@ export default function ModelCardPage() {
           </>
         )}
       </p>
+
+      <div className="mt-4">
+        {/* The figure behind the paragraph above. Null until a retrain writes the card's
+            reliability table, so an older card degrades to the prose rather than breaking. */}
+        <ReliabilityChart info={info} />
+      </div>
+
+      {/* 4. The cumulative gain curve. It could not be drawn until the API exposed the
+             card's decile table (D-039). */}
+      <Band>How much sooner you reach the deals</Band>
+      <GainChart info={info} />
+
+      {/* 5. Score distribution by outcome. */}
+      <Band>Where the scores landed, and what happened next</Band>
+      <ScoreSpread info={info} />
+
+      {/* 6. Feature importance, top 10, sorted, single colour. */}
+      <Band>What the model leans on</Band>
+      <ImportanceChart info={info} />
 
       {/* 7. The actual cut-offs, read from /model-info. */}
       <Band>Grades</Band>
