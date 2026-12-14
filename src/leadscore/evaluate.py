@@ -135,8 +135,11 @@ def fingerprint(held_out: pd.DataFrame | pd.Index, labels: pd.Series | None = No
     if labels is not None:
         frame = frame.assign(**{cfg.TARGET: labels.reindex(frame.index)})
     # Columns sorted so a reordered frame of the same data hashes the same; `index=True` so a
-    # row moving to a different position does not.
-    rendered = frame.reindex(sorted(frame.columns), axis=1).to_csv(index=True)
+    # row moving to a different position does not. `lineterminator` is pinned because
+    # `to_csv` otherwise follows `os.linesep`, which made the hash platform-dependent: the
+    # same 1,848 held-out rows gave `96bd2303a5905bf5` on Windows and `7300eedd45aa72f5` on
+    # a Linux runner, and CI read that as a moved test set on 2026-12-15 (D-043).
+    rendered = frame.reindex(sorted(frame.columns), axis=1).to_csv(index=True, lineterminator="\n")
     return hashlib.sha256(rendered.encode("utf-8")).hexdigest()[:16]
 
 

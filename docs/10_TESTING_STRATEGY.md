@@ -117,6 +117,17 @@ was `test_the_same_seed_reproduces_the_same_split`, which checks the split and s
 about the models fitted on it — an unseeded estimator or a dict-ordering dependency would pass
 it and still make every published number unverifiable.
 
+**And it is still a same-machine test, which CI proved on 2026-12-15.** Running twice on one
+computer cannot catch a result that depends on the computer. The test-set fingerprint hashed
+rows rendered by `to_csv`, whose line terminator follows `os.linesep`, so the identical 1,848
+held-out rows hashed as `96bd2303a5905bf5` on Windows and `7300eedd45aa72f5` on a Linux runner
+— and the `model` job reported a moved test set that had not moved (D-043). The rendering is
+now pinned to LF and
+`test_the_fingerprint_does_not_depend_on_the_platform_newline` compares against an explicitly
+LF-rendered hash, so dropping the pin fails the suite on any platform. The general point is
+worth keeping: a cross-platform claim needs a cross-platform run, and CI is the only place
+this project has one.
+
 ## CI pipeline
 
 On every push, in two parallel jobs:

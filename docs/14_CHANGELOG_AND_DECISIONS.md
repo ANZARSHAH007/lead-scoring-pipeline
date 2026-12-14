@@ -1142,6 +1142,55 @@ written. The requirement was in the table for a month, read many times, and fals
 time. A target with a verification method named beside it reads as verified - which is exactly
 why T-703 now checks every "how it is verified" cell against something that runs.
 
+### D-043 - The test-set fingerprint is rendered with LF, not the platform newline
+
+**Date:** 2026-12-15
+**Status:** Accepted
+**Found by:** CI run #26, once the `KAGGLE_API_TOKEN` secret let the `model` job reach the end.
+
+**What happened.** Every step of the retrain passed - the dataset downloaded, the contract held,
+the quality gate passed - and the last step, `publish_results.py --drift`, failed with one
+difference: `96bd2303a5905bf5` -> `7300eedd45aa72f5`, the hash that identifies the held-out
+rows. CI reads that as "the test set moved", which is the one thing it must never tolerate.
+
+**The test set had not moved.** The data was ruled out first: the dataset was re-downloaded from
+Kaggle and hashed against the local copy - `1426dffd...`, identical, byte for byte. The library
+versions were ruled out next: pandas 3.1.1, numpy 2.4.6, scikit-learn 1.9.1 and lightgbm 4.7.0
+installed locally, matching `requirements.lock` exactly. Then the split was recomputed locally
+and still produced `96bd2303a5905bf5`.
+
+**The cause is one default.** `fingerprint()` hashes the held-out rows rendered by
+`DataFrame.to_csv()`, and `to_csv` follows `os.linesep` unless told otherwise - CRLF on
+Windows, LF on Linux. Rendering the same rows both ways settles it:
+
+| rendering | hash |
+| --- | --- |
+| default on Windows | `96bd2303a5905bf5` |
+| forced CRLF | `96bd2303a5905bf5` |
+| forced LF | `7300eedd45aa72f5` |
+
+The forced-LF hash is exactly what the Linux runner produced. Same rows, same values, two
+hashes.
+
+**Why 2026-11-21 passed and this did not.** Run #4 compared fingerprints across Windows and
+Linux and matched - but `fingerprint()` hashed `sorted(index.to_list())` then, which is row
+numbers, and is platform-independent precisely because it hashes almost nothing. D-039 replaced
+it with content hashing after an audit zeroed a whole column without moving the hash. That
+change fixed a real weakness and introduced this one, and no test covered the new failure mode.
+
+**The fix.** `lineterminator="\n"` passed explicitly, pinning the rendering to LF everywhere,
+plus `test_the_fingerprint_does_not_depend_on_the_platform_newline`, which compares against an
+explicitly LF-rendered hash and so fails on any platform if the pin is ever dropped. The
+published fingerprint becomes `7300eedd45aa72f5`; the card and README were regenerated from a
+local retrain.
+
+**Worth stating plainly, because it is the useful part:** the check whose whole purpose is
+proving reproducibility was itself not reproducible across platforms, and it took a real
+cross-platform run to find it. Nothing on one machine could have. This is the second time in
+this project that running the artifact on a machine that is not the author's bought a fact no
+amount of local testing would have - the first was `libgomp1` missing from `python:slim`
+(D-032).
+
 ### Next decision
 ---
 
@@ -1579,6 +1628,29 @@ never been seen rendered, because no browser or DOM runner was available in thes
 **What is left, and both belong to the owner:** the `KAGGLE_API_TOKEN` repository secret, and
 **T-701** — one friend running the repo from the README unaided. With no hosted demo, that last
 one is the project's most consequential open task.
+
+### 2026-12-15 — The last owner-only step, and one credential cleaned up
+
+`046d8f4` was committed and pushed, which left CI run #26 red: the `model` job stops at
+"Download the dataset" when `KAGGLE_API_TOKEN` is unset, and every Dependabot run stayed green
+because `model` only fires on a push to `main`. The owner added the secret and re-ran the
+failed job.
+
+**A credential from a dropped path was still live.** Looking for the Kaggle token turned up a
+Hugging Face **write** token, `lead-scoring-deploy`, left over from the Spaces deploy abandoned
+on 2026-11-19 (D-029). Nothing in the repository referenced it, no doc listed it, and the git
+history sweep (T-702) could not have found it because it was never in the repository — it only
+ever existed in Hugging Face's own account settings. It was revoked on 2026-12-15. The lesson is
+in `docs/09`: revoke a path's credentials when the path is dropped, not when one happens to
+surface. `docs/09` also lost its claim that host configuration lives in a platform secret store;
+with no host, the Kaggle token is the project's only secret.
+
+**Also checked, because the owner asked whether any of this costs money:** GitHub Actions on
+public repositories with standard runners is free with no minute cap, and GitHub's own 2026
+pricing change does not touch public repositories. Repository secrets are free on every plan.
+The widely-quoted "2,000 minutes" figure is stale — the Free-plan allowance for *private*
+repositories is now stated as $12/month of included compute. Nothing in P1 costs anything,
+which is what D-041 set out to guarantee.
 
 ### Next entry
 

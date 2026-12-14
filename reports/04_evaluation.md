@@ -1,6 +1,6 @@
 # 04 - Evaluation, calibration and the quality gate
 
-Model version `20261209-6ae06cc8`, written by `python -m leadscore.train`.
+Model version `20261214-6ae06cc8`, written by `python -m leadscore.train`.
 
 ## The headline
 
@@ -16,7 +16,7 @@ A random ranking reaches 20%. A flawless ranking would reach 52.0% at this depth
 | --- | --- |
 | Held-out rows | 1,848 |
 | Conversions among them | 712 |
-| Fingerprint of the held-out row ids | `96bd2303a5905bf5` |
+| Fingerprint of the held-out row ids | `7300eedd45aa72f5` |
 | Reads recorded in this run | 1 |
 
 The fingerprint is a hash of the held-out row identifiers. The same value across runs means the same rows were held back, so two sets of numbers are about the same question; a different value means the seed or the upload changed. Every number below comes from that single read, and nothing in Phase 3 chose a model using any of them.

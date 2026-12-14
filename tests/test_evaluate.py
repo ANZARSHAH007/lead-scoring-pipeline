@@ -8,6 +8,7 @@ assertions here compare against arithmetic done by hand, never against the code'
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import logging
@@ -359,6 +360,24 @@ def test_the_fingerprint_is_stable_under_reordering() -> None:
 
 def test_the_fingerprint_changes_when_the_rows_change() -> None:
     assert ev.fingerprint(pd.Index([1, 2, 3])) != ev.fingerprint(pd.Index([1, 2, 4]))
+
+
+def test_the_fingerprint_does_not_depend_on_the_platform_newline() -> None:
+    """The rendering is pinned to LF, so Windows and Linux agree.
+
+    `to_csv` follows `os.linesep` unless told otherwise, so the same held-out rows hashed
+    two different ways on two machines. CI found it on 2026-12-15: identical rows,
+    `96bd2303a5905bf5` locally against `7300eedd45aa72f5` on the runner, reported as a moved
+    test set (D-043). Comparing against an explicitly LF-rendered hash fails on any platform
+    where the pin is dropped.
+    """
+    frame = pd.DataFrame({"b": [1, 2], "a": ["x", "y"]}, index=[10, 11])
+    expected = hashlib.sha256(
+        frame.reindex(sorted(frame.columns), axis=1)
+        .to_csv(index=True, lineterminator="\n")
+        .encode("utf-8")
+    ).hexdigest()[:16]
+    assert ev.fingerprint(frame) == expected
 
 
 def test_the_ledger_records_each_opening() -> None:

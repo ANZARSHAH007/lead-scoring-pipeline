@@ -140,6 +140,7 @@ journeys" and a rep who "opens the dashboard" rather than landing on `/rank` via
 holds seven of those claims as tests so this class of drift fails the suite instead of waiting
 to be read |
 | T-704 | LinkedIn post led by the Capture@20% number | — | T-605 | P1 | the portfolio signal | posted with the repo link | **Ready to post 2026-12-13** — no longer blocked: it waited on a demo URL that D-041 removed, so the link is the repository. The angle is in `docs/15_CODE_WALKTHROUGH.md`: lead with 44.1%, then the leakage gap — the best model in the results table is the one that is not shipped, because it reads columns that do not exist when a lead arrives |
+| T-705 | Fix the platform-dependent test-set fingerprint | — | T-703 | P0 | CI can trust its own integrity check | the same held-out rows hash the same on Windows and Linux | **Done (verified) 2026-12-15** — CI run #26 reported the test set as moved. It had not: the dataset re-downloaded from Kaggle hashed identical to the local copy, the locked library versions matched, and the split recomputed locally to the published hash. `to_csv` follows `os.linesep`, so the same rows rendered CRLF on Windows and LF on Linux and hashed two ways. Pinned to LF, covered by `test_the_fingerprint_does_not_depend_on_the_platform_newline`, card and README regenerated from a local retrain (D-043) |
 
 ## Milestones
 

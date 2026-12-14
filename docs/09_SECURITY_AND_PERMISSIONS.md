@@ -34,7 +34,10 @@ An optional shared-secret header exists (`LEADSCORE_API_KEY`, empty by default).
 - **The full git history was swept on 2026-11-21 (T-702) and is clean.** Every object in every commit on every ref was checked: no dataset, no database, no model, no `.env`, no `kaggle.json`, and no token-shaped string. The only occurrences of `KGAT_` anywhere in history are the placeholder `KGAT_...` in this doc and four others. Worth repeating before the repo is shared publicly, since a sweep is only true as of its date.
 - Locally it belongs in `~/.kaggle/access_token`, which is where Kaggle's client looks for it. `.gitignore` covers `kaggle.json`, `access_token` and `.kaggle/` by name, so a stray copy inside the repo cannot be committed by accident.
 - **If it is ever exposed** — pasted into a chat, captured in a screenshot, committed — treat it as burned and replace it: kaggle.com → Settings → API → expire the old token and create a new one, then update the repository secret. It only reads public datasets, so the blast radius is small, but a token that has been seen is no longer a secret.
-- Host configuration (Hugging Face Spaces / Render) is set in that platform's own secret store.
+- **There is no host, so there is no second secret store (D-041).** A Hugging Face write token named
+  `lead-scoring-deploy` survived the abandoned Spaces path and was revoked on 2026-12-15 after being
+  captured in a screenshot. Nothing in the project used it. A dropped deploy leaves credentials behind;
+  revoke them when the path is dropped, not when they surface.
 - `kaggle.json` is in `.gitignore` by name.
 
 **Verification (T-702, before delivery):** grep the full git history for the data filename, `KAGGLE`, `api_key`, `secret`, `token`, and private-key headers. Zero findings required. If anything is ever committed, the key is rotated — history rewriting alone is not a fix.
